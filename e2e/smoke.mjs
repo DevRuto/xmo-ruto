@@ -124,14 +124,25 @@ try {
     await page.waitForTimeout(500);
     await shot("10-library");
 
-    // Rail: two states — expanded <-> icons only.
+    // Rail: two states — expanded <-> icons only, animated width, logo in the fixed top bar.
+    const logoBefore = await page.locator("header a[title='xmo-ruto — home']").boundingBox();
     await page.getByRole("button", { name: "Collapse menu" }).first().click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(450);
     await shot("11-rail-mini");
+    const logoAfter = await page.locator("header a[title='xmo-ruto — home']").boundingBox();
+    check(
+      Boolean(
+        logoBefore &&
+          logoAfter &&
+          Math.abs(logoBefore.x - logoAfter.x) < 1 &&
+          Math.abs(logoBefore.y - logoAfter.y) < 1,
+      ),
+      "logo stays put when the rail collapses",
+    );
     const expandBtn = page.getByRole("button", { name: "Expand menu" });
     check((await expandBtn.count()) > 0, "hamburger collapses the rail to icons only");
     await expandBtn.first().click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(450);
     check(
       (await page.getByRole("button", { name: "Collapse menu" }).count()) > 0,
       "hamburger expands the rail back to full",
@@ -245,6 +256,37 @@ try {
     await page.waitForTimeout(500);
     await shot("34-collection-detail");
   }
+
+  // ------------------------------------------------------- Mobile drawer
+  console.log("\nMobile navigation drawer");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${BASE}/library`, { waitUntil: "networkidle" });
+  await page.waitForSelector("h1:text('Library')");
+  const hamburger = page.getByRole("button", { name: "Open navigation" });
+  check((await hamburger.count()) > 0, "mobile top bar exposes the hamburger");
+  const drawerRight = () =>
+    page.evaluate(() => {
+      const el = document.querySelector("[data-drawer]");
+      return el ? el.getBoundingClientRect().right : 999;
+    });
+  const drawerLeft = () =>
+    page.evaluate(() => {
+      const el = document.querySelector("[data-drawer]");
+      return el ? el.getBoundingClientRect().left : 999;
+    });
+  check((await drawerRight()) <= 1, "drawer starts off-screen");
+  await hamburger.click();
+  await page.waitForTimeout(120);
+  await shot("40-mobile-drawer-opening");
+  await page.waitForTimeout(400);
+  check(Math.abs(await drawerLeft()) <= 1, "drawer slides in from the left");
+  await shot("41-mobile-drawer-open");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(120);
+  await shot("42-mobile-drawer-closing");
+  await page.waitForTimeout(400);
+  check((await drawerRight()) <= 1, "drawer slides out and closes on Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
 } catch (error) {
   failures.push(`exception: ${error.message}`);
   await shot("99-failure").catch(() => {});

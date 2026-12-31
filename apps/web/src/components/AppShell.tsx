@@ -16,6 +16,7 @@ import {
   Users,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { useEventsState } from "../lib/events";
@@ -31,12 +32,40 @@ const JOB_LABELS: Record<string, string> = {
   clean: "Cleaning caches",
 };
 
+const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
 function savedFilterSearch(filterJson: string): Record<string, string> {
   try {
     return normalizeSearch(JSON.parse(filterJson));
   } catch {
     return {};
   }
+}
+
+/** Smoothly collapses a block's height and opacity (grid-rows trick). */
+function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "grid transition-all duration-300 ease-out",
+        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
 }
 
 function RailLink({
@@ -46,6 +75,7 @@ function RailLink({
   count,
   collapsed,
   exact,
+  onNavigate,
 }: {
   to: string;
   icon: ComponentType<{ className?: string }>;
@@ -53,15 +83,17 @@ function RailLink({
   count?: number;
   collapsed: boolean;
   exact?: boolean;
+  onNavigate?: () => void;
 }) {
   return (
     <Link
       to={to}
+      onClick={onNavigate}
       activeOptions={{ exact: exact ?? false }}
       title={collapsed ? label : undefined}
       className={cn(
-        "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100",
-        collapsed && "justify-center px-0 py-2.5",
+        "relative flex items-center rounded-lg py-2 text-sm text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100",
+        collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
       )}
       activeProps={{
         className:
@@ -69,9 +101,21 @@ function RailLink({
       }}
     >
       <Icon className="h-4 w-4 shrink-0 text-zinc-500" />
-      {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
-      {!collapsed && count !== undefined && count > 0 && (
-        <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
+      <span
+        className={cn(
+          "truncate transition-opacity duration-200",
+          collapsed ? "pointer-events-none w-0 flex-none opacity-0" : "min-w-0 flex-1 opacity-100",
+        )}
+      >
+        {label}
+      </span>
+      {count !== undefined && count > 0 && (
+        <span
+          className={cn(
+            "font-mono text-[10.5px] tabular-nums text-zinc-500 transition-opacity duration-200",
+            collapsed && "hidden",
+          )}
+        >
           {formatCount(count)}
         </span>
       )}
@@ -80,11 +124,12 @@ function RailLink({
 }
 
 function GroupLabel({ children, collapsed }: { children: ReactNode; collapsed: boolean }) {
-  if (collapsed) return <div className="mx-2 my-2 border-t border-line/60" />;
   return (
-    <div className="px-2.5 pb-1 pt-4 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-600">
-      {children}
-    </div>
+    <Reveal open={!collapsed}>
+      <div className="px-2.5 pb-1 pt-4 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-600">
+        {children}
+      </div>
+    </Reveal>
   );
 }
 
@@ -110,102 +155,66 @@ function CollapsibleGroup({
         {label}
         <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />
       </button>
-      {open && children}
+      <Reveal open={open}>
+        <div>{children}</div>
+      </Reveal>
     </div>
   );
 }
 
 function RailContent({
   collapsed,
-  onToggleRail,
+  onNavigate,
   stats,
   savedFilters,
 }: {
   collapsed: boolean;
-  onToggleRail: () => void;
+  onNavigate?: () => void;
   stats?: StatsDto;
   savedFilters: SavedFilterDto[];
 }) {
-  const { activeJob, connected } = useEventsState();
-  const { blur, toggleBlur } = usePrefs();
+  const { activeJob } = useEventsState();
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [savedOpen, setSavedOpen] = useState(true);
   const roots = stats?.roots ?? [];
-  const railToggleLabel = collapsed ? "Expand menu" : "Collapse menu";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div
-        className={cn(
-          "flex items-start justify-between gap-2 px-3 pb-2 pt-4",
-          collapsed && "flex-col items-center px-2",
-        )}
-      >
-        <Link
-          to="/"
-          title="xmo-ruto — home"
-          className={cn("flex items-center gap-2.5", collapsed && "justify-center")}
-        >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#ffb35c] to-[#ff8a3c] text-[#1a1208] shadow-[0_6px_18px_-8px_rgba(255,159,67,0.8)]">
-            <Play className="ml-0.5 h-4 w-4 fill-current" />
-          </span>
-          {!collapsed && (
-            <span className="flex items-baseline gap-1.5">
-              <span className="whitespace-nowrap font-display text-[19px] font-bold leading-none tracking-[-0.03em] text-[#f4efe6]">
-                xmo-ruto
-              </span>
-              <span className="mb-2 inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(255,159,67,0.9)]" />
-            </span>
-          )}
-        </Link>
-        <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
-          <button
-            type="button"
-            onClick={onToggleRail}
-            title={railToggleLabel}
-            aria-label={railToggleLabel}
-            aria-expanded={!collapsed}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-zinc-400 transition-colors hover:bg-surface-3 hover:text-white"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={toggleBlur}
-            aria-pressed={blur}
-            title="Blur previews until hovered"
-            aria-label="Blur previews until hovered"
-            className={cn(
-              "flex h-8 w-8 items-center justify-center rounded-lg border transition-colors",
-              blur
-                ? "border-indigo-400 bg-indigo-500 text-[#07101f]"
-                : "border-line text-zinc-400 hover:bg-surface-3 hover:text-white",
-            )}
-          >
-            {blur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-          </button>
-        </div>
-      </div>
-
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-2">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-2">
         <GroupLabel collapsed={collapsed}>Start</GroupLabel>
-        <RailLink to="/" icon={House} label="Home" collapsed={collapsed} exact />
+        <RailLink
+          to="/"
+          icon={House}
+          label="Home"
+          collapsed={collapsed}
+          exact
+          onNavigate={onNavigate}
+        />
         <RailLink
           to="/library"
           icon={Film}
           label="Library"
           count={stats?.videos}
           collapsed={collapsed}
+          onNavigate={onNavigate}
         />
 
         <GroupLabel collapsed={collapsed}>Library</GroupLabel>
-        <RailLink to="/tags" icon={Tag} label="Tags" count={stats?.tags} collapsed={collapsed} />
+        <RailLink
+          to="/tags"
+          icon={Tag}
+          label="Tags"
+          count={stats?.tags}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
         <RailLink
           to="/creators"
           icon={Users}
           label="Creators"
           count={stats?.creators}
           collapsed={collapsed}
+          onNavigate={onNavigate}
         />
         <RailLink
           to="/collections"
@@ -213,59 +222,72 @@ function RailContent({
           label="Collections"
           count={stats?.collections}
           collapsed={collapsed}
+          onNavigate={onNavigate}
         />
 
-        {!collapsed && roots.length > 0 && (
-          <CollapsibleGroup
-            label="Folders"
-            open={foldersOpen}
-            onToggle={() => setFoldersOpen((v) => !v)}
-          >
-            <div>
-              {roots.map((root) => (
-                <Link
-                  key={root.id}
-                  to="/library"
-                  search={{ rootId: String(root.id) }}
-                  title={root.path}
-                  className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400/80" />
-                  <span className="min-w-0 flex-1 truncate">{root.name}</span>
-                  <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
-                    {formatCount(root.videos)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </CollapsibleGroup>
+        {roots.length > 0 && (
+          <Reveal open={!collapsed}>
+            <CollapsibleGroup
+              label="Folders"
+              open={foldersOpen}
+              onToggle={() => setFoldersOpen((v) => !v)}
+            >
+              <div>
+                {roots.map((root) => (
+                  <Link
+                    key={root.id}
+                    to="/library"
+                    search={{ rootId: String(root.id) }}
+                    onClick={onNavigate}
+                    title={root.path}
+                    className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400/80" />
+                    <span className="min-w-0 flex-1 truncate">{root.name}</span>
+                    <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
+                      {formatCount(root.videos)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </CollapsibleGroup>
+          </Reveal>
         )}
 
-        {!collapsed && savedFilters.length > 0 && (
-          <CollapsibleGroup
-            label="Saved filters"
-            open={savedOpen}
-            onToggle={() => setSavedOpen((v) => !v)}
-          >
-            <div>
-              {savedFilters.map((item) => (
-                <Link
-                  key={item.id}
-                  to="/library"
-                  search={savedFilterSearch(item.filterJson)}
-                  title={item.name}
-                  className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
-                >
-                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-indigo-400/70" />
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                </Link>
-              ))}
-            </div>
-          </CollapsibleGroup>
+        {savedFilters.length > 0 && (
+          <Reveal open={!collapsed}>
+            <CollapsibleGroup
+              label="Saved filters"
+              open={savedOpen}
+              onToggle={() => setSavedOpen((v) => !v)}
+            >
+              <div>
+                {savedFilters.map((item) => (
+                  <Link
+                    key={item.id}
+                    to="/library"
+                    search={savedFilterSearch(item.filterJson)}
+                    onClick={onNavigate}
+                    title={item.name}
+                    className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
+                  >
+                    <Bookmark className="h-3.5 w-3.5 shrink-0 text-indigo-400/70" />
+                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  </Link>
+                ))}
+              </div>
+            </CollapsibleGroup>
+          </Reveal>
         )}
 
         <GroupLabel collapsed={collapsed}>Manage</GroupLabel>
-        <RailLink to="/settings" icon={Settings} label="Settings" collapsed={collapsed} />
+        <RailLink
+          to="/settings"
+          icon={Settings}
+          label="Settings"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
       </nav>
 
       <div className="space-y-2 border-t border-line/70 px-3 py-3">
@@ -281,6 +303,7 @@ function RailContent({
           ) : (
             <Link
               to="/settings"
+              onClick={onNavigate}
               className="block rounded-lg border border-indigo-500/25 bg-indigo-500/10 p-2.5 transition-colors hover:bg-indigo-500/15"
             >
               <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-indigo-200">
@@ -295,56 +318,65 @@ function RailContent({
               </div>
             </Link>
           ))}
-        {!collapsed && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 px-1 font-mono text-[10px] uppercase tracking-[0.1em] text-zinc-500">
-              {connected ? (
-                <Wifi className="h-3 w-3 text-mint" />
-              ) : (
-                <WifiOff className="h-3 w-3 text-amber-400" />
-              )}
-              <span>{connected ? "Live updates" : "Reconnecting…"}</span>
-            </div>
+        <Reveal open={!collapsed && Boolean(stats)}>
+          <div className={cn("px-1", collapsed && "px-0")}>
             {stats && (
-              <div className="px-1 font-mono text-[10px] uppercase leading-relaxed tracking-[0.08em] text-zinc-500">
+              <div className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.08em] text-zinc-500">
                 <span className="font-semibold text-indigo-300">{formatHours(stats.hours)} h</span>{" "}
                 recorded ·{" "}
                 <span className="font-semibold text-indigo-300">{formatBytes(stats.bytes)}</span>
               </div>
             )}
           </div>
-        )}
+        </Reveal>
       </div>
     </div>
   );
 }
 
 export function AppShell() {
-  const { activeJob } = useEventsState();
-  const { railMode, toggleRail } = usePrefs();
+  const { activeJob, connected } = useEventsState();
+  const { railMode, toggleRail, blur, toggleBlur } = usePrefs();
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const isMobile = useMediaQuery("(max-width: 1023px)");
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const collapsed = railMode === "mini";
 
   useEffect(() => {
     setDrawerOpen(false);
   }, [pathname]);
 
   useEffect(() => {
+    if (!isMobile) setDrawerOpen(false);
+  }, [isMobile]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const collapsed = railMode === "mini";
+  const toggleNav = () => {
+    if (isMobile) setDrawerOpen((open) => !open);
+    else toggleRail();
+  };
+
+  const navLabel = isMobile
+    ? drawerOpen
+      ? "Close navigation"
+      : "Open navigation"
+    : collapsed
+      ? "Expand menu"
+      : "Collapse menu";
+
+  const railWidth = collapsed ? "w-[60px]" : "w-[240px]";
 
   return (
-    <div className="relative flex h-screen w-screen overflow-hidden text-zinc-200">
+    <div className="flex h-screen w-screen flex-col overflow-hidden text-zinc-200">
       {activeJob && (
         <div className="fixed inset-x-0 top-0 z-[60] h-[3px] bg-indigo-950/60">
           <div
@@ -354,54 +386,154 @@ export function AppShell() {
         </div>
       )}
 
-      <aside
-        className={cn(
-          "hidden shrink-0 border-r border-line bg-surface-1 lg:flex lg:flex-col",
-          collapsed ? "w-[68px]" : "w-[240px]",
-        )}
-      >
-        <RailContent
-          collapsed={collapsed}
-          onToggleRail={toggleRail}
-          stats={stats}
-          savedFilters={savedFilters}
-        />
-      </aside>
-
-      {!drawerOpen && (
+      <header className="relative z-30 flex h-[52px] shrink-0 items-center gap-2 border-b border-line/70 bg-surface-0/80 px-3 backdrop-blur-sm">
         <button
           type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label="Open navigation"
-          title="Open navigation"
-          className="fixed left-3 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface-1 text-zinc-300 shadow-lg shadow-black/40 transition-colors hover:bg-surface-3 hover:text-white lg:hidden"
+          onClick={toggleNav}
+          aria-label={navLabel}
+          title={navLabel}
+          aria-expanded={isMobile ? drawerOpen : !collapsed}
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-surface-2 hover:text-white"
         >
-          <Menu className="h-4 w-4" />
+          <Menu className="h-[18px] w-[18px]" />
         </button>
-      )}
 
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50">
+        <Link
+          to="/"
+          onClick={() => setDrawerOpen(false)}
+          title="xmo-ruto — home"
+          className="flex items-center gap-2.5"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#ffb35c] to-[#ff8a3c] text-[#1a1208] shadow-[0_6px_18px_-8px_rgba(255,159,67,0.8)]">
+            <Play className="ml-0.5 h-4 w-4 fill-current" />
+          </span>
+          <span className="flex items-baseline gap-1.5">
+            <span className="whitespace-nowrap font-display text-[19px] font-bold leading-none tracking-[-0.03em] text-[#f4efe6]">
+              xmo-ruto
+            </span>
+            <span className="mb-2 inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(255,159,67,0.9)]" />
+          </span>
+        </Link>
+
+        <span className="flex-1" />
+
+        {activeJob && (
+          <Link
+            to="/settings"
+            className="hidden items-center gap-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-indigo-200 transition-colors hover:bg-indigo-500/15 sm:flex"
+            title={`${JOB_LABELS[activeJob.type] ?? activeJob.type} — ${activeJob.message}`}
+          >
+            <Spinner className="h-3.5 w-3.5" />
+            <span className="max-w-[180px] truncate">
+              {JOB_LABELS[activeJob.type] ?? activeJob.type}
+            </span>
+            <span className="tabular-nums text-indigo-300/80">
+              {Math.round(activeJob.progress * 100)}%
+            </span>
+          </Link>
+        )}
+
+        <button
+          type="button"
+          onClick={toggleBlur}
+          aria-pressed={blur}
+          title="Blur previews until hovered"
+          aria-label="Blur previews until hovered"
+          className={cn(
+            "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors",
+            blur
+              ? "border-indigo-400 bg-indigo-500 text-[#1a1208]"
+              : "border-line text-zinc-400 hover:bg-surface-2 hover:text-white",
+          )}
+        >
+          {blur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+
+        <div
+          className="hidden items-center gap-1.5 pr-1 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500 sm:flex"
+          title={connected ? "Live updates connected" : "Reconnecting…"}
+        >
+          {connected ? (
+            <Wifi className="h-3.5 w-3.5 text-mint" />
+          ) : (
+            <WifiOff className="h-3.5 w-3.5 text-amber-400" />
+          )}
+          <span>{connected ? "Live" : "Offline"}</span>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <aside
+          className={cn(
+            "hidden shrink-0 overflow-hidden border-r border-line bg-surface-1 transition-[width] duration-300 lg:flex lg:flex-col",
+            EASE,
+            railWidth,
+          )}
+        >
+          <div
+            className={cn(
+              "flex h-full min-h-0 flex-col transition-[width] duration-300",
+              EASE,
+              railWidth,
+            )}
+          >
+            <RailContent collapsed={collapsed} stats={stats} savedFilters={savedFilters} />
+          </div>
+        </aside>
+
+        {/* Mobile drawer: always mounted so open/close animates smoothly. */}
+        <div
+          className={cn(
+            "fixed inset-0 z-50 lg:hidden",
+            drawerOpen ? "pointer-events-auto" : "pointer-events-none",
+          )}
+          aria-hidden={!drawerOpen}
+        >
           <button
             type="button"
             aria-label="Close navigation"
+            tabIndex={drawerOpen ? 0 : -1}
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm"
+            className={cn(
+              "absolute inset-0 cursor-default bg-black/60 backdrop-blur-sm transition-opacity duration-300",
+              drawerOpen ? "opacity-100" : "opacity-0",
+            )}
           />
-          <aside className="absolute inset-y-0 left-0 flex w-[270px] max-w-[86vw] flex-col border-r border-line bg-surface-1 shadow-2xl shadow-black/60">
+          <aside
+            data-drawer
+            className={cn(
+              "absolute inset-y-0 left-0 flex w-[272px] max-w-[86vw] flex-col border-r border-line bg-surface-1 shadow-2xl shadow-black/60 transition-transform duration-300",
+              EASE,
+              drawerOpen ? "translate-x-0" : "-translate-x-full",
+            )}
+          >
+            <div className="flex items-center justify-between px-4 pb-1 pt-4">
+              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+                Navigation
+              </span>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Dismiss navigation"
+                tabIndex={drawerOpen ? 0 : -1}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-zinc-400 transition-colors hover:bg-surface-3 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
             <RailContent
               collapsed={false}
-              onToggleRail={() => setDrawerOpen(false)}
+              onNavigate={() => setDrawerOpen(false)}
               stats={stats}
               savedFilters={savedFilters}
             />
           </aside>
         </div>
-      )}
 
-      <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Outlet />
-      </main>
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
