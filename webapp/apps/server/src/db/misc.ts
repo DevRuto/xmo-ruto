@@ -179,12 +179,22 @@ export function removeRoot(db: Db, id: number): boolean {
 // ---------------------------------------------------------------------------
 
 export function rowToJob(row: any): JobDto {
+  let files: string[] = [];
+  if (typeof row.files_json === "string" && row.files_json.length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(row.files_json);
+      if (Array.isArray(parsed)) files = parsed.filter((f): f is string => typeof f === "string");
+    } catch {
+      files = [];
+    }
+  }
   return {
     id: Number(row.id),
     type: row.type,
     status: row.status as JobStatus,
     progress: Number(row.progress ?? 0),
     message: row.message ?? "",
+    files,
     error: row.error ?? null,
     paramsJson: row.params_json ?? null,
     createdAt: row.created_at,
@@ -219,6 +229,7 @@ export function updateJobRow(
     status?: JobStatus;
     progress?: number;
     message?: string;
+    files?: string[] | null;
     error?: string | null;
     startedAt?: string | null;
     finishedAt?: string | null;
@@ -237,6 +248,10 @@ export function updateJobRow(
   if (fields.message !== undefined) {
     sets.push("message = ?");
     params.push(fields.message);
+  }
+  if (fields.files !== undefined) {
+    sets.push("files_json = ?");
+    params.push(fields.files && fields.files.length > 0 ? JSON.stringify(fields.files) : null);
   }
   if (fields.error !== undefined) {
     sets.push("error = ?");

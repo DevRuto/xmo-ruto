@@ -163,6 +163,7 @@ export interface JobDto {
   status: JobStatus;
   progress: number;
   message: string;
+  files: string[];
   error: string | null;
   paramsJson: string | null;
   createdAt: string;

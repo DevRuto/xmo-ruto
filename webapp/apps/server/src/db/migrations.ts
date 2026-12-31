@@ -263,6 +263,13 @@ ALTER TABLE creators ADD COLUMN image_key TEXT;
 ALTER TABLE creators ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 7,
+    name: "job-files",
+    sql: `
+ALTER TABLE jobs ADD COLUMN files_json TEXT;
+`,
+  },
 ];
 
 export const latestSchemaVersion = migrations[migrations.length - 1]!.version;

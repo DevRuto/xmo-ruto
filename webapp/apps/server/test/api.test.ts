@@ -66,7 +66,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(6);
+    expect(health.dbVersion).toBe(7);
     expect(health.activeJobs).toEqual([]);
   });
 

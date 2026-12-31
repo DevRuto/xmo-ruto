@@ -311,6 +311,7 @@ export async function runScan(
       ctx.progress(
         totalFiles ? (processed / totalFiles) * 0.7 : 0.7,
         `Scanning ${processed}/${totalFiles}`,
+        [walked.path],
       );
       try {
         const existing = byPath.get(walked.path);
@@ -392,6 +393,7 @@ export async function runScan(
       ctx.progress(
         totalPreview ? 0.7 + (previewDone / totalPreview) * 0.3 : 1,
         `Generating previews ${previewDone}/${totalPreview}`,
+        pf?.file?.path ? [pf.file.path] : [],
       );
     }
   };

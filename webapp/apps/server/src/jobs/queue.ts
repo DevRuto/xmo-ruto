@@ -14,7 +14,7 @@ export class AbortError extends Error {
 export interface JobContext {
   job: JobDto;
   signal: AbortSignal;
-  progress(progress: number, message?: string): void;
+  progress(progress: number, message?: string, files?: string[]): void;
   throwIfAborted(): void;
 }
 
@@ -139,26 +139,41 @@ export class JobQueue {
       startedAt: nowIso(),
       progress: 0,
       message: "Starting…",
+      files: null,
       error: null,
     });
     this.publish(item.id);
 
     let lastEmit = 0;
     let lastMessage = "Starting…";
+    let lastFilesKey = "";
     const ctx: JobContext = {
       job: getJobRow(this.db, item.id)!,
       signal: controller.signal,
       throwIfAborted: () => {
         if (controller.signal.aborted) throw new AbortError();
       },
-      progress: (progress, message) => {
+      progress: (progress, message, files) => {
         const now = Date.now();
         const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
         const msg = message ?? lastMessage;
-        if (now - lastEmit < 120 && clamped < 1 && msg === lastMessage) return;
+        const filesKey = files && files.length > 0 ? JSON.stringify(files) : "";
+        if (
+          now - lastEmit < 120 &&
+          clamped < 1 &&
+          msg === lastMessage &&
+          filesKey === lastFilesKey
+        ) {
+          return;
+        }
         lastEmit = now;
         lastMessage = msg;
-        updateJobRow(this.db, item.id, { progress: clamped, message: msg });
+        lastFilesKey = filesKey;
+        updateJobRow(this.db, item.id, {
+          progress: clamped,
+          message: msg,
+          files: files && files.length > 0 ? files : null,
+        });
         this.publish(item.id);
       },
     };
@@ -170,6 +185,7 @@ export class JobQueue {
       updateJobRow(this.db, item.id, {
         status: "done",
         progress: 1,
+        files: null,
         message: lastMessage && lastMessage !== "Starting…" ? `Done — ${lastMessage}` : "Done",
         finishedAt: nowIso(),
       });
@@ -177,6 +193,7 @@ export class JobQueue {
       if (err instanceof AbortError || controller.signal.aborted) {
         updateJobRow(this.db, item.id, {
           status: "cancelled",
+          files: null,
           message: "Cancelled",
           finishedAt: nowIso(),
         });
@@ -184,6 +201,7 @@ export class JobQueue {
         this.logger.error(`job ${item.id} (${item.type}) failed:`, err?.message ?? err);
         updateJobRow(this.db, item.id, {
           status: "error",
+          files: null,
           error: String(err?.message ?? err).slice(0, 2000),
           message: "Failed",
           finishedAt: nowIso(),

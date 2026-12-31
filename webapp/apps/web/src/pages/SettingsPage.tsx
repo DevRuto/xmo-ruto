@@ -11,6 +11,7 @@ import {
 import {
   Activity,
   CheckCircle2,
+  ChevronRight,
   CircleAlert,
   FileText,
   FolderOpen,
@@ -61,6 +62,25 @@ function StatusDot({ ok }: { ok: boolean }) {
     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
   ) : (
     <XCircle className="h-4 w-4 text-red-400" />
+  );
+}
+
+function JobFileList({ files }: { files: string[] }) {
+  if (files.length === 0) return null;
+  return (
+    <details className="group rounded-lg border border-line bg-surface-2/60">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 transition-colors hover:text-zinc-200">
+        <ChevronRight className="h-3 w-3 shrink-0 transition-transform group-open:rotate-90" />
+        Processing {files.length} file{files.length === 1 ? "" : "s"}
+      </summary>
+      <ul className="max-h-40 space-y-0.5 overflow-y-auto border-t border-line-soft px-2.5 py-1.5 font-mono text-[10.5px] text-zinc-400">
+        {files.map((file, index) => (
+          <li key={`${file}-${index}`} className="truncate" title={file}>
+            {file}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -324,6 +344,7 @@ export function SettingsPage() {
             </div>
             <ProgressBar value={job.progress} />
             <div className="text-xs text-zinc-400">{job.message}</div>
+            <JobFileList files={job.files} />
           </div>
         ))}
 
@@ -873,6 +894,11 @@ export function SettingsPage() {
                         </div>
                         {job.status === "running" && (
                           <ProgressBar value={job.progress} className="mt-1.5 max-w-xs" />
+                        )}
+                        {job.status === "running" && job.files.length > 0 && (
+                          <div className="mt-1.5 max-w-md">
+                            <JobFileList files={job.files} />
+                          </div>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-zinc-500">
