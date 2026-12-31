@@ -9,10 +9,7 @@
       "!**/videos",
       "!**/package-lock.json",
       "!**/coverage",
-      "!**/*.md",
-      "!**/demo.htm",
-      "!**/demo_files",
-      "!**/performers.json"
+      "!**/*.md"
     ]
   },
   "formatter": {
