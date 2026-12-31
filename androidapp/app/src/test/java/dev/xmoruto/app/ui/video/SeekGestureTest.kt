@@ -64,4 +64,16 @@ class SeekGestureTest {
         assertEquals(0f, verticalLevelTarget(0.1f, 100f, 400), 0.0001f)
         assertEquals(0.5f, verticalLevelTarget(0.5f, 100f, 0), 0.0001f)
     }
+
+    @Test
+    fun momentumRangeIsCappedByWidthAndClipEnds() {
+        assertEquals(0..300, momentumPxRange(100_000L, 600_000L, 1_200f, 400))
+        assertEquals(-44..0, momentumPxRange(10_000L, 600_000L, -1_200f, 400))
+        assertEquals(0..22, momentumPxRange(595_000L, 600_000L, 1_200f, 400))
+        assertEquals((IntRange.EMPTY), momentumPxRange(600_000L, 600_000L, 1_200f, 400))
+        assertEquals((IntRange.EMPTY), momentumPxRange(0L, 600_000L, -1_200f, 400))
+        assertEquals((IntRange.EMPTY), momentumPxRange(100_000L, 600_000L, 0f, 400))
+        assertEquals((IntRange.EMPTY), momentumPxRange(100_000L, 0L, 1_200f, 400))
+        assertEquals((IntRange.EMPTY), momentumPxRange(100_000L, 600_000L, 1_200f, 0))
+    }
 }

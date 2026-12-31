@@ -1,11 +1,13 @@
 package dev.xmoruto.app.ui.video
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 internal const val FULL_WIDTH_SEEK_MS = 90_000L
 internal const val DOUBLE_TAP_SEEK_MS = 10_000L
 internal const val SIDE_GESTURE_FRACTION = 0.30f
+internal const val MAX_MOMENTUM_WIDTH_FRACTION = 0.75f
 private const val GESTURE_AXIS_LOCK_RATIO = 1.35f
 
 internal enum class DoubleTapRegion { REWIND, CENTER, FORWARD }
@@ -47,6 +49,24 @@ internal fun verticalLevelTarget(
     val start = startFraction.coerceIn(0f, 1f)
     if (viewportHeightPx <= 0) return start
     return (start - dragDistancePx / viewportHeightPx).coerceIn(0f, 1f)
+}
+
+internal fun momentumPxRange(
+    currentTargetMs: Long,
+    durationMs: Long,
+    velocityPxPerSec: Float,
+    viewportWidthPx: Int,
+): IntRange {
+    if (viewportWidthPx <= 0 || durationMs <= 0L || velocityPxPerSec == 0f) return IntRange.EMPTY
+    val target = currentTargetMs.coerceIn(0L, durationMs)
+    val forward = velocityPxPerSec > 0f
+    val remainingMs = if (forward) durationMs - target else target
+    if (remainingMs <= 0L) return IntRange.EMPTY
+    val remainingPx = (remainingMs * (viewportWidthPx / FULL_WIDTH_SEEK_MS.toFloat())).toInt()
+    val capPx = (viewportWidthPx * MAX_MOMENTUM_WIDTH_FRACTION).roundToInt()
+    val extraPx = minOf(remainingPx, capPx)
+    if (extraPx <= 0) return IntRange.EMPTY
+    return if (forward) 0..extraPx else -extraPx..0
 }
 
 internal fun seekTargetForDrag(

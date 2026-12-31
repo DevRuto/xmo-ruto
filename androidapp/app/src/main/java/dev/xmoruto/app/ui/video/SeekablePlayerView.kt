@@ -7,8 +7,10 @@ import android.media.AudioManager
 import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.OverScroller
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -107,6 +109,7 @@ internal class SeekablePlayerView(
     private val brightness: PlayerBrightnessController,
 ) : PlayerView(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private var downX = 0f
     private var downY = 0f
@@ -116,8 +119,25 @@ internal class SeekablePlayerView(
     private var startPositionMs = 0L
     private var durationMs = 0L
     private var startLevel = 0f
+    private var velocityTracker: VelocityTracker? = null
+    private val seekScroller = OverScroller(context)
+    private var momentumActive = false
+    private var momentumBaseDragPx = 0f
 
     private val hideHudRunnable = Runnable { hudState.reset() }
+
+    private val momentumRunnable = object : Runnable {
+        override fun run() {
+            if (!momentumActive) return
+            val hasMore = seekScroller.computeScrollOffset()
+            updateSeekTarget(momentumBaseDragPx + seekScroller.currX)
+            if (hasMore && !seekScroller.isFinished) {
+                postOnAnimation(this)
+            } else {
+                stopMomentum(commit = true)
+            }
+        }
+    }
 
     private val gestureDetector = GestureDetector(
         context,
@@ -143,7 +163,9 @@ internal class SeekablePlayerView(
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (momentumActive) stopMomentum(commit = true)
                 cancelScheduledHudHide()
+                startVelocityTracking(ev)
                 mode = PlayerDragMode.NONE
                 tracking = true
                 downX = ev.x
@@ -161,8 +183,10 @@ internal class SeekablePlayerView(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                trackVelocity(ev)
                 if (mode != PlayerDragMode.NONE) {
                     if (ev.pointerCount > 1) {
+                        releaseVelocityTracking()
                         finishDrag(commitSeek = false)
                     } else {
                         updateDrag(ev)
@@ -191,23 +215,37 @@ internal class SeekablePlayerView(
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 tracking = false
+                releaseVelocityTracking()
                 if (mode != PlayerDragMode.NONE) finishDrag(commitSeek = false)
             }
             MotionEvent.ACTION_UP -> {
+                if (mode == PlayerDragMode.SEEK) {
+                    trackVelocity(ev)
+                    val velocityX = releaseVelocityTracking()
+                    if (!startSeekMomentum(ev.x - downX, velocityX)) {
+                        finishDrag(commitSeek = true)
+                    }
+                    gestureDetector.onTouchEvent(ev)
+                    return true
+                }
                 if (mode != PlayerDragMode.NONE) {
+                    releaseVelocityTracking()
                     finishDrag(commitSeek = true)
                     gestureDetector.onTouchEvent(ev)
                     return true
                 }
                 if (tracking) {
+                    releaseVelocityTracking()
                     tracking = false
                     gestureDetector.onTouchEvent(ev)
                     return true
                 }
+                releaseVelocityTracking()
                 return false
             }
             MotionEvent.ACTION_CANCEL -> {
                 tracking = false
+                releaseVelocityTracking()
                 if (mode != PlayerDragMode.NONE) finishDrag(commitSeek = false)
                 gestureDetector.onTouchEvent(ev)
                 return true
@@ -219,6 +257,8 @@ internal class SeekablePlayerView(
     }
 
     override fun onDetachedFromWindow() {
+        if (momentumActive) stopMomentum(commit = true)
+        releaseVelocityTracking()
         removeCallbacks(hideHudRunnable)
         hudState.reset()
         super.onDetachedFromWindow()
@@ -227,7 +267,10 @@ internal class SeekablePlayerView(
     private fun beginDrag() {
         cancelScheduledHudHide()
         when (mode) {
-            PlayerDragMode.SEEK -> hudState.showSeek(startPositionMs, startPositionMs, durationMs)
+            PlayerDragMode.SEEK -> {
+                seekScroller.forceFinished(true)
+                hudState.showSeek(startPositionMs, startPositionMs, durationMs)
+            }
             PlayerDragMode.BRIGHTNESS -> {
                 startLevel = brightness.currentFraction()
                 hudState.showLevel(PlayerHudKind.BRIGHTNESS, startLevel)
@@ -243,18 +286,7 @@ internal class SeekablePlayerView(
 
     private fun updateDrag(ev: MotionEvent) {
         when (mode) {
-            PlayerDragMode.SEEK -> {
-                hudState.showSeek(
-                    startPositionMs = startPositionMs,
-                    targetPositionMs = seekTargetForDrag(
-                        startPositionMs = startPositionMs,
-                        dragDistancePx = ev.x - downX,
-                        viewportWidthPx = width,
-                        durationMs = durationMs,
-                    ),
-                    durationMs = durationMs,
-                )
-            }
+            PlayerDragMode.SEEK -> updateSeekTarget(ev.x - downX)
             PlayerDragMode.BRIGHTNESS -> {
                 val target = verticalLevelTarget(startLevel, ev.y - downY, height)
                 hudState.showLevel(PlayerHudKind.BRIGHTNESS, brightness.setFraction(target))
@@ -265,6 +297,68 @@ internal class SeekablePlayerView(
             }
             PlayerDragMode.NONE -> Unit
         }
+    }
+
+    private fun updateSeekTarget(dragDistancePx: Float) {
+        hudState.showSeek(
+            startPositionMs = startPositionMs,
+            targetPositionMs = seekTargetForDrag(
+                startPositionMs = startPositionMs,
+                dragDistancePx = dragDistancePx,
+                viewportWidthPx = width,
+                durationMs = durationMs,
+            ),
+            durationMs = durationMs,
+        )
+    }
+
+    private fun startSeekMomentum(releaseDragPx: Float, velocityX: Float): Boolean {
+        if (abs(velocityX) < MIN_MOMENTUM_VELOCITY || width <= 0 || durationMs <= 0L) return false
+        val range = momentumPxRange(
+            currentTargetMs = hudState.targetPositionMs,
+            durationMs = durationMs,
+            velocityPxPerSec = velocityX,
+            viewportWidthPx = width,
+        )
+        if (range.isEmpty()) return false
+        cancelScheduledHudHide()
+        seekScroller.forceFinished(true)
+        seekScroller.fling(0, 0, velocityX.roundToInt(), 0, range.first, range.last, 0, 0)
+        if (seekScroller.isFinished) return false
+        mode = PlayerDragMode.NONE
+        tracking = false
+        momentumActive = true
+        momentumBaseDragPx = releaseDragPx
+        postOnAnimation(momentumRunnable)
+        return true
+    }
+
+    private fun stopMomentum(commit: Boolean) {
+        if (!momentumActive) return
+        momentumActive = false
+        seekScroller.forceFinished(true)
+        val target = hudState.targetPositionMs
+        hudState.reset()
+        parent?.requestDisallowInterceptTouchEvent(false)
+        if (commit) player?.seekTo(target)
+    }
+
+    private fun startVelocityTracking(ev: MotionEvent) {
+        releaseVelocityTracking()
+        velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
+    }
+
+    private fun trackVelocity(ev: MotionEvent) {
+        velocityTracker?.addMovement(ev)
+    }
+
+    private fun releaseVelocityTracking(): Float {
+        val tracker = velocityTracker ?: return 0f
+        velocityTracker = null
+        tracker.computeCurrentVelocity(1000, maxFlingVelocity)
+        val velocityX = tracker.xVelocity
+        tracker.recycle()
+        return velocityX
     }
 
     private fun finishDrag(commitSeek: Boolean) {
@@ -330,6 +424,7 @@ internal class SeekablePlayerView(
     private companion object {
         const val SEEK_HUD_MS = 700L
         const val PLAYBACK_HUD_MS = 600L
+        const val MIN_MOMENTUM_VELOCITY = 350f
     }
 }
 
