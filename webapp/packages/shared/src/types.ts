@@ -277,6 +277,20 @@ export interface RootStats {
   thumbs: RootThumb[];
 }
 
+export interface LibraryFolderDto {
+  name: string;
+  /** Folder path relative to the library root, "/"-separated ("" for the root itself). */
+  path: string;
+  /** Number of videos in this folder and all of its subfolders. */
+  videos: number;
+  children: LibraryFolderDto[];
+}
+
+export interface LibraryRootFolderDto extends LibraryFolderDto {
+  rootId: number;
+  rootPath: string;
+}
+
 export interface StatsDto {
   videos: number;
   trash: number;

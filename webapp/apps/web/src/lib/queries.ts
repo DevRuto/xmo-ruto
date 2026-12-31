@@ -70,6 +70,10 @@ export function useRoots() {
   return useQuery({ queryKey: ["roots"], queryFn: api.roots });
 }
 
+export function useFolders() {
+  return useQuery({ queryKey: ["folders"], queryFn: api.folders });
+}
+
 export function useHealth() {
   return useQuery({ queryKey: ["health"], queryFn: api.health });
 }
@@ -123,6 +127,8 @@ export function useInvalidateLibrary() {
           "stats",
           "pending",
           "trash",
+          "roots",
+          "folders",
         ].includes(String(query.queryKey[0])),
     });
   }, [qc]);

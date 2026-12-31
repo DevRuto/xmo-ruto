@@ -9,6 +9,7 @@ import type {
   VideoFilter,
   VideoSummary,
 } from "@xmo/shared";
+import { normalizeFolderPath } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
 
 function escapeLike(value: string): string {
@@ -258,14 +259,21 @@ export function listVideos(db: Db, filter: VideoFilter): VideoListResult {
   if (filter.inProgress !== undefined) {
     where.push(filter.inProgress ? "v.resume_ms > 1000" : "v.resume_ms <= 1000");
   }
-  if (filter.rootId !== undefined) {
-    const rootRow = db.prepare("SELECT path FROM library_roots WHERE id = ?").get(filter.rootId) as
-      | { path: string }
-      | undefined;
-    if (!rootRow) {
+  if (filter.rootId !== undefined || filter.folder !== undefined) {
+    const rootRow =
+      filter.rootId !== undefined
+        ? (db.prepare("SELECT path FROM library_roots WHERE id = ?").get(filter.rootId) as
+            | { path: string }
+            | undefined)
+        : undefined;
+    const folder = filter.folder !== undefined ? normalizeFolderPath(filter.folder) : undefined;
+    if (!rootRow || (filter.folder !== undefined && !folder)) {
       where.push("1 = 0");
     } else {
-      const prefix = `${escapeLike(rootRow.path.replace(/[\\/]+$/, ""))}${escapeLike(path.sep)}%`;
+      const base = `${escapeLike(rootRow.path.replace(/[\\/]+$/, ""))}${escapeLike(path.sep)}`;
+      const prefix = folder
+        ? `${base}${escapeLike(folder.split("/").join(path.sep))}${escapeLike(path.sep)}%`
+        : `${base}%`;
       where.push(
         "v.id IN (SELECT video_id FROM files WHERE status = 'present' AND path LIKE ? ESCAPE '\\')",
       );

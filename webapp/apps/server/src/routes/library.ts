@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
+import { getFolderTree } from "../db/folders";
 import { addRoot, findRootByPath, getRoot, listRoots, removeRoot, updateRoot } from "../db/misc";
 import { normalizeRootPath } from "../paths";
 import { badRequest, conflict, idParam, jsonBody, notFound } from "./helpers";
@@ -32,6 +33,8 @@ const MAINTENANCE_JOBS = {
 
 export function registerLibraryRoutes(app: Hono, ctx: AppContext): void {
   app.get("/api/library/roots", (c) => c.json(listRoots(ctx.db)));
+
+  app.get("/api/library/folders", (c) => c.json(getFolderTree(ctx.db)));
 
   app.post("/api/library/roots", async (c) => {
     const body = await jsonBody(c, addRootSchema);

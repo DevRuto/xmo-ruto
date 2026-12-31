@@ -49,6 +49,7 @@ data class VideoFilter(
     val played: Boolean? = null,
     val inProgress: Boolean? = null,
     val rootId: Long? = null,
+    val folder: String? = null,
     val minDurationMs: Long? = null,
     val maxDurationMs: Long? = null,
     val minHeight: Int? = null,
@@ -83,6 +84,7 @@ data class VideoFilter(
         played?.let { params += "played" to it.toString() }
         inProgress?.let { params += "inProgress" to it.toString() }
         rootId?.let { params += "rootId" to it.toString() }
+        folder?.trim()?.takeIf { it.isNotEmpty() }?.let { params += "folder" to it }
         minDurationMs?.let { params += "minDurationMs" to it.toString() }
         maxDurationMs?.let { params += "maxDurationMs" to it.toString() }
         minHeight?.let { params += "minHeight" to it.toString() }
@@ -118,6 +120,7 @@ data class VideoFilter(
         if (played != null) count++
         if (inProgress != null) count++
         if (rootId != null) count++
+        if (!folder.isNullOrBlank()) count++
         if (minDurationMs != null) count++
         if (maxDurationMs != null) count++
         if (minHeight != null) count++
@@ -165,6 +168,7 @@ data class VideoFilter(
                 played = bool("played"),
                 inProgress = bool("inProgress"),
                 rootId = long("rootId")?.takeIf { it > 0 },
+                folder = raw("folder"),
                 minDurationMs = long("minDurationMs")?.takeIf { it >= 0 },
                 maxDurationMs = long("maxDurationMs")?.takeIf { it >= 0 },
                 minHeight = int("minHeight")?.takeIf { it >= 0 },

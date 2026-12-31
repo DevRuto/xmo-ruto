@@ -139,6 +139,7 @@ class XmoApi(
 
     suspend fun savedFilters(): List<SavedFilterDto> = get("/api/saved-filters")
     suspend fun roots(): List<LibraryRootDto> = get("/api/library/roots")
+    suspend fun folders(): List<LibraryRootFolderDto> = get("/api/library/folders")
 
     suspend fun scan(rootId: Long? = null): JobDto =
         send("POST", "/api/library/scan", json.encodeToString(ScanBody(rootId)))

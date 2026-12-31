@@ -53,6 +53,8 @@ describe("video filters", () => {
       tagsExclude: "9",
       creators: "2",
       collections: "7",
+      rootId: "4",
+      folder: "Archive/2026",
       ratingMin: "3",
       favorite: "true",
       played: "false",

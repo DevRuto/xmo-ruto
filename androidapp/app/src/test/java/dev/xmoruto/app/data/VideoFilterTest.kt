@@ -27,6 +27,7 @@ class VideoFilterTest {
             played = false,
             inProgress = true,
             rootId = 9,
+            folder = "Archive/2026",
             minDurationMs = 60_000,
             maxDurationMs = 600_000,
             minHeight = 720,
@@ -54,6 +55,7 @@ class VideoFilterTest {
         assertEquals("false", params["played"])
         assertEquals("true", params["inProgress"])
         assertEquals("9", params["rootId"])
+        assertEquals("Archive/2026", params["folder"])
         assertEquals("60000", params["minDurationMs"])
         assertEquals("600000", params["maxDurationMs"])
         assertEquals("720", params["minHeight"])
@@ -89,6 +91,7 @@ class VideoFilterTest {
               "favorite": "true",
               "played": "false",
               "rootId": "3",
+              "folder": "Archive/2026",
               "minHeight": "1080",
               "sort": "lastPlayed",
               "order": "asc",
@@ -105,12 +108,13 @@ class VideoFilterTest {
         assertEquals(true, filter.favorite)
         assertEquals(false, filter.played)
         assertEquals(3L, filter.rootId)
+        assertEquals("Archive/2026", filter.folder)
         assertEquals(1080, filter.minHeight)
         assertEquals(SortField.LAST_PLAYED, filter.sort)
         assertEquals(SortOrder.ASC, filter.order)
         assertEquals(12, filter.limit)
         assertEquals(24, filter.offset)
-        assertEquals(7, filter.activeFilterCount())
+        assertEquals(8, filter.activeFilterCount())
     }
 
     @Test

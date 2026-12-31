@@ -38,6 +38,7 @@ export const videoFilterSchema = z.object({
   played: z.boolean().optional(),
   inProgress: z.boolean().optional(),
   rootId: z.number().int().positive().optional(),
+  folder: z.string().trim().min(1).max(2000).optional(),
   hasMarkers: z.boolean().optional(),
   minDurationMs: z.number().int().min(0).optional(),
   maxDurationMs: z.number().int().min(0).optional(),
@@ -69,6 +70,7 @@ const FILTER_KEYS = new Set([
   "played",
   "inProgress",
   "rootId",
+  "folder",
   "hasMarkers",
   "minDurationMs",
   "maxDurationMs",
@@ -163,6 +165,7 @@ export function decodeVideoFilter(raw: RawFilterInput | QueryParamsLike): VideoF
     played: parseBool(src.played),
     inProgress: parseBool(src.inProgress),
     rootId: parsePositiveInt(src.rootId),
+    folder: first(src.folder),
     hasMarkers: parseBool(src.hasMarkers),
     minDurationMs: parseNumber(src.minDurationMs, 0),
     maxDurationMs: parseNumber(src.maxDurationMs, 0),
@@ -200,6 +203,7 @@ export function encodeVideoFilter(filter: Partial<VideoFilter>): Record<string, 
   if (filter.played !== undefined) out.played = String(filter.played);
   if (filter.inProgress !== undefined) out.inProgress = String(filter.inProgress);
   if (filter.rootId !== undefined) out.rootId = String(filter.rootId);
+  if (filter.folder) out.folder = filter.folder;
   if (filter.hasMarkers !== undefined) out.hasMarkers = String(filter.hasMarkers);
   if (filter.minDurationMs !== undefined) out.minDurationMs = String(filter.minDurationMs);
   if (filter.maxDurationMs !== undefined) out.maxDurationMs = String(filter.maxDurationMs);
@@ -263,6 +267,7 @@ export function countActiveFilters(filter: VideoFilter): number {
   if (filter.played !== undefined) n++;
   if (filter.inProgress !== undefined) n++;
   if (filter.rootId !== undefined) n++;
+  if (filter.folder !== undefined) n++;
   if (filter.hasMarkers !== undefined) n++;
   if (filter.minDurationMs !== undefined) n++;
   if (filter.maxDurationMs !== undefined) n++;

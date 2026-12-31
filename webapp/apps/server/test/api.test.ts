@@ -7,6 +7,7 @@ import type {
   HealthDto,
   JobDto,
   LibraryRootDto,
+  LibraryRootFolderDto,
   PendingFileDto,
   PlaybackInfo,
   SavedFilterDto,
@@ -266,6 +267,28 @@ describe("xmo-ruto server (integration)", () => {
     expect(byRoot.total).toBe(2);
     const byMissingRoot = await env.json<VideoListResult>("/api/videos?rootId=9999");
     expect(byMissingRoot.total).toBe(0);
+
+    const folders = await env.json<LibraryRootFolderDto[]>("/api/library/folders");
+    expect(folders).toHaveLength(1);
+    expect(folders[0]!.rootId).toBe(root.id);
+    expect(folders[0]!.videos).toBe(2);
+    expect(folders[0]!.children.map((child) => child.name)).toEqual(["sub"]);
+    expect(folders[0]!.children[0]!.path).toBe("sub");
+    expect(folders[0]!.children[0]!.videos).toBe(1);
+
+    const byFolder = await env.json<VideoListResult>(
+      `/api/videos?rootId=${root.id}&folder=${encodeURIComponent("sub")}`,
+    );
+    expect(byFolder.total).toBe(1);
+    expect(byFolder.videos[0]!.id).toBe(other.id);
+    const traversal = await env.json<VideoListResult>(
+      `/api/videos?rootId=${root.id}&folder=${encodeURIComponent("../")}`,
+    );
+    expect(traversal.total).toBe(0);
+    const orphanFolder = await env.json<VideoListResult>(
+      `/api/videos?folder=${encodeURIComponent("sub")}`,
+    );
+    expect(orphanFolder.total).toBe(0);
 
     const excluded = await env.json<VideoListResult>(`/api/videos?tagsExclude=${tag.id}`);
     expect(excluded.total).toBe(1);

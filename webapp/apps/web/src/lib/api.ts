@@ -10,6 +10,7 @@ import {
   type HealthDto,
   type JobDto,
   type LibraryRootDto,
+  type LibraryRootFolderDto,
   type MarkerDto,
   type PendingFileDto,
   type PlaybackInfo,
@@ -215,6 +216,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/saved-filters/${id}`, { method: "DELETE" }),
 
   roots: () => request<LibraryRootDto[]>("/api/library/roots"),
+  folders: () => request<LibraryRootFolderDto[]>("/api/library/folders"),
   addRoot: (body: { path: string; name?: string }) =>
     request<LibraryRootDto>("/api/library/roots", jsonInit("POST", body)),
   patchRoot: (id: number, body: { name?: string; scanEnabled?: boolean }) =>

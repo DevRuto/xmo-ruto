@@ -1,6 +1,6 @@
-import type { VideoFilter } from "@xmo/shared";
+import type { LibraryFolderDto, VideoFilter } from "@xmo/shared";
 import { tagColor } from "../lib/format";
-import { useCollections, useCreators, useRoots, useTags } from "../lib/queries";
+import { useCollections, useCreators, useFolders, useTags } from "../lib/queries";
 import { MultiPicker, type PickerOption } from "./Picker";
 import { Input, Select } from "./ui";
 
@@ -23,7 +23,17 @@ export function FilterPanel({
   const { data: tags = [] } = useTags();
   const { data: creators = [] } = useCreators();
   const { data: collections = [] } = useCollections();
-  const { data: roots = [] } = useRoots();
+  const { data: folders = [] } = useFolders();
+
+  const folderOptions: { value: string; label: string }[] = [];
+  const addFolderOptions = (rootId: number, node: LibraryFolderDto, depth: number) => {
+    folderOptions.push({
+      value: node.path ? `${rootId}|${node.path}` : String(rootId),
+      label: `${"\u00A0\u00A0".repeat(depth)}${node.name}`,
+    });
+    for (const child of node.children) addFolderOptions(rootId, child, depth + 1);
+  };
+  for (const folder of folders) addFolderOptions(folder.rootId, folder, 0);
 
   const tagOptions: PickerOption[] = tags.map((tag) => ({
     id: tag.id,
@@ -212,18 +222,35 @@ export function FilterPanel({
         </Cell>
         <Cell title="Folder">
           <Select
-            value={filter.rootId !== undefined ? String(filter.rootId) : ""}
-            onChange={(event) =>
-              update({
-                rootId: event.target.value === "" ? undefined : Number(event.target.value),
-              })
+            value={
+              filter.rootId !== undefined
+                ? filter.folder
+                  ? `${filter.rootId}|${filter.folder}`
+                  : String(filter.rootId)
+                : ""
             }
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "") {
+                update({ rootId: undefined, folder: undefined });
+                return;
+              }
+              const separator = value.indexOf("|");
+              if (separator === -1) {
+                update({ rootId: Number(value), folder: undefined });
+                return;
+              }
+              update({
+                rootId: Number(value.slice(0, separator)),
+                folder: value.slice(separator + 1),
+              });
+            }}
             aria-label="Library folder"
           >
             <option value="">All folders</option>
-            {roots.map((root) => (
-              <option key={root.id} value={root.id}>
-                {root.name}
+            {folderOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </Select>

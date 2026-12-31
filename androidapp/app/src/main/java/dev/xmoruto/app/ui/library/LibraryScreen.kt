@@ -15,18 +15,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -40,11 +45,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,8 +60,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.xmoruto.app.data.LibraryFolderDto
 import dev.xmoruto.app.data.LibraryRootDto
+import dev.xmoruto.app.data.LibraryRootFolderDto
 import dev.xmoruto.app.data.SavedFilterDto
 import dev.xmoruto.app.data.SortField
 import dev.xmoruto.app.data.SortOrder
@@ -100,6 +110,7 @@ fun LibraryScreen(
     onShuffle: () -> Unit,
     onSetOrder: (SortOrder) -> Unit,
     onSetRoot: (Long?) -> Unit,
+    onSetFolder: (Long?, String?) -> Unit,
     onSetWatch: (WatchFilter) -> Unit,
     onSetFavoriteOnly: (Boolean) -> Unit,
     onSetMinRating: (Double?) -> Unit,
@@ -108,6 +119,8 @@ fun LibraryScreen(
     onOpenVideo: (Long) -> Unit,
 ) {
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var folderPane by rememberSaveable { mutableStateOf(false) }
+    var collapsedFolders by remember { mutableStateOf(setOf<String>()) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val filter = state.filter
     val activeCount = filter.activeFilterCount()
@@ -124,87 +137,126 @@ fun LibraryScreen(
                 title = "Library",
                 subtitle = "Search, filter and play everything in your deck.",
             )
-            Spacer(Modifier.height(16.dp))
-            LibrarySearchField(
-                value = filter.q.orEmpty(),
-                onValueChange = onQueryChange,
-                onClear = { onQueryChange("") },
-            )
-            Spacer(Modifier.height(10.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(end = 8.dp),
-            ) {
-                item {
-                    XmoChip(
-                        label = if (activeCount > 0) "Filters · $activeCount" else "Filters",
-                        selected = activeCount > 0,
-                        onClick = { showFilters = true },
-                        leading = Icons.Rounded.Tune,
-                    )
-                }
-                item {
-                    XmoChip(
-                        label = if (filter.sort == SortField.RANDOM && state.loading && state.videos.isNotEmpty()) {
-                            "Shuffling…"
-                        } else {
-                            "Shuffle"
-                        },
-                        selected = filter.sort == SortField.RANDOM,
-                        onClick = onShuffle,
-                        enabled = !state.loading,
-                        leading = Icons.Rounded.Shuffle,
-                    )
-                }
-                item {
-                    XmoChip(
-                        label = "Sort: ${filter.sort.label}",
-                        selected = filter.sort != SortField.ADDED || filter.order != SortOrder.DESC,
-                        onClick = { showFilters = true },
-                    )
-                }
-                item {
-                    XmoChip(
-                        label = "Starred",
-                        selected = filter.favorite == true,
-                        onClick = { onSetFavoriteOnly(filter.favorite != true) },
-                    )
-                }
-                item {
-                    XmoChip(
-                        label = "In progress",
-                        selected = filter.inProgress == true,
-                        onClick = {
-                            onSetWatch(if (filter.inProgress == true) WatchFilter.ANY else WatchFilter.IN_PROGRESS)
-                        },
-                    )
-                }
-                item {
-                    XmoChip(
-                        label = "Unplayed",
-                        selected = filter.played == false,
-                        onClick = {
-                            onSetWatch(if (filter.played == false) WatchFilter.ANY else WatchFilter.UNPLAYED)
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
             Row(
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MonoLabel(
-                    text = "${formatCount(state.total)} video${if (state.total == 1) "" else "s"}" +
-                        if (activeCount > 0) " · $activeCount filter${if (activeCount == 1) "" else "s"}" else "",
-                    color = TextFaint,
+                XmoChip(
+                    label = "Library",
+                    selected = !folderPane,
+                    onClick = { folderPane = false },
+                    leading = Icons.Rounded.Movie,
                 )
-                if (state.loading || state.loadingMore) {
-                    CircularProgressIndicator(
-                        color = Amber,
-                        strokeWidth = 1.8.dp,
-                        modifier = Modifier.size(12.dp),
+                XmoChip(
+                    label = "Folders",
+                    selected = folderPane,
+                    onClick = { folderPane = true },
+                    leading = Icons.Rounded.FolderOpen,
+                )
+            }
+
+            if (folderPane) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Browse library folders and subfolders. Tap a folder to open its videos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+            } else {
+                Spacer(Modifier.height(12.dp))
+                LibrarySearchField(
+                    value = filter.q.orEmpty(),
+                    onValueChange = onQueryChange,
+                    onClear = { onQueryChange("") },
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 8.dp),
+                ) {
+                    item {
+                        XmoChip(
+                            label = if (activeCount > 0) "Filters · $activeCount" else "Filters",
+                            selected = activeCount > 0,
+                            onClick = { showFilters = true },
+                            leading = Icons.Rounded.Tune,
+                        )
+                    }
+                    item {
+                        XmoChip(
+                            label = if (filter.sort == SortField.RANDOM && state.loading && state.videos.isNotEmpty()) {
+                                "Shuffling…"
+                            } else {
+                                "Shuffle"
+                            },
+                            selected = filter.sort == SortField.RANDOM,
+                            onClick = onShuffle,
+                            enabled = !state.loading,
+                            leading = Icons.Rounded.Shuffle,
+                        )
+                    }
+                    item {
+                        XmoChip(
+                            label = "Sort: ${filter.sort.label}",
+                            selected = filter.sort != SortField.ADDED || filter.order != SortOrder.DESC,
+                            onClick = { showFilters = true },
+                        )
+                    }
+                    item {
+                        XmoChip(
+                            label = "Starred",
+                            selected = filter.favorite == true,
+                            onClick = { onSetFavoriteOnly(filter.favorite != true) },
+                        )
+                    }
+                    item {
+                        XmoChip(
+                            label = "In progress",
+                            selected = filter.inProgress == true,
+                            onClick = {
+                                onSetWatch(if (filter.inProgress == true) WatchFilter.ANY else WatchFilter.IN_PROGRESS)
+                            },
+                        )
+                    }
+                    item {
+                        XmoChip(
+                            label = "Unplayed",
+                            selected = filter.played == false,
+                            onClick = {
+                                onSetWatch(if (filter.played == false) WatchFilter.ANY else WatchFilter.UNPLAYED)
+                            },
+                        )
+                    }
+                    if (filter.rootId != null) {
+                        val rootName = state.roots.firstOrNull { it.id == filter.rootId }?.name ?: "Folder"
+                        val folderLabel = filter.folder?.replace("/", " / ") ?: rootName
+                        item {
+                            XmoChip(
+                                label = "Folder: $folderLabel",
+                                selected = true,
+                                onClick = { onSetFolder(null, null) },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MonoLabel(
+                        text = "${formatCount(state.total)} video${if (state.total == 1) "" else "s"}" +
+                            if (activeCount > 0) " · $activeCount filter${if (activeCount == 1) "" else "s"}" else "",
+                        color = TextFaint,
                     )
+                    if (state.loading || state.loadingMore) {
+                        CircularProgressIndicator(
+                            color = Amber,
+                            strokeWidth = 1.8.dp,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                 }
             }
         }
@@ -219,6 +271,22 @@ fun LibraryScreen(
 
         Box(modifier = Modifier.fillMaxSize().padding(top = 6.dp)) {
             when {
+                folderPane -> FolderPane(
+                    state = state,
+                    collapsed = collapsedFolders,
+                    onToggle = { key ->
+                        collapsedFolders = if (key in collapsedFolders) {
+                            collapsedFolders - key
+                        } else {
+                            collapsedFolders + key
+                        }
+                    },
+                    onSelect = { rootId, folder ->
+                        onSetFolder(rootId, folder)
+                        folderPane = false
+                    },
+                    onRefresh = onRefresh,
+                )
                 state.loading && state.videos.isEmpty() -> LoadingPane()
                 state.videos.isEmpty() -> EmptyState(
                     icon = Icons.Rounded.Movie,
@@ -297,6 +365,139 @@ fun LibraryScreen(
                 onClearFilters = onClearFilters,
                 onDone = { showFilters = false },
             )
+        }
+    }
+}
+
+private data class FolderPaneRow(
+    val key: String,
+    val rootId: Long,
+    val name: String,
+    val path: String?,
+    val depth: Int,
+    val videos: Int,
+    val hasChildren: Boolean,
+    val expanded: Boolean,
+)
+
+private fun flattenFolderRows(
+    roots: List<LibraryRootFolderDto>,
+    collapsed: Set<String>,
+): List<FolderPaneRow> {
+    val rows = mutableListOf<FolderPaneRow>()
+    fun add(rootId: Long, node: LibraryFolderDto, depth: Int) {
+        val key = "$rootId:${node.path}"
+        val expanded = key !in collapsed
+        rows += FolderPaneRow(
+            key = key,
+            rootId = rootId,
+            name = node.name,
+            path = node.path.takeIf { it.isNotBlank() },
+            depth = depth,
+            videos = node.videos,
+            hasChildren = node.children.isNotEmpty(),
+            expanded = expanded,
+        )
+        if (expanded) {
+            node.children.forEach { child -> add(rootId, child, depth + 1) }
+        }
+    }
+    roots.forEach { root ->
+        add(
+            rootId = root.rootId,
+            node = LibraryFolderDto(
+                name = root.name,
+                path = root.path,
+                videos = root.videos,
+                children = root.children,
+            ),
+            depth = 0,
+        )
+    }
+    return rows
+}
+
+@Composable
+private fun FolderPane(
+    state: LibraryUiState,
+    collapsed: Set<String>,
+    onToggle: (String) -> Unit,
+    onSelect: (Long, String?) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    when {
+        state.loading && state.folders.isEmpty() -> LoadingPane()
+        state.folders.isEmpty() -> EmptyState(
+            icon = Icons.Rounded.FolderOpen,
+            title = "No folders yet",
+            description = "Add library folders in the webapp Settings and run a scan. Subfolders appear here once videos are indexed.",
+            actionLabel = "Refresh",
+            onAction = onRefresh,
+        )
+        else -> {
+            val rows = remember(state.folders, collapsed) { flattenFolderRows(state.folders, collapsed) }
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                lazyItems(rows, key = { it.key }) { row ->
+                    FolderRow(row = row, onToggle = onToggle, onSelect = onSelect)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    row: FolderPaneRow,
+    onToggle: (String) -> Unit,
+    onSelect: (Long, String?) -> Unit,
+) {
+    Surface(
+        onClick = { onSelect(row.rootId, row.path) },
+        shape = RoundedCornerShape(12.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(start = (row.depth * 14).dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(end = 10.dp),
+        ) {
+            if (row.hasChildren) {
+                IconButton(onClick = { onToggle(row.key) }, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        imageVector = if (row.expanded) {
+                            Icons.Rounded.KeyboardArrowDown
+                        } else {
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                        },
+                        contentDescription = if (row.expanded) "Collapse ${row.name}" else "Expand ${row.name}",
+                        tint = TextFaint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(38.dp))
+            }
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = if (row.depth == 0) Amber else TextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            MonoLabel(text = formatCount(row.videos), color = TextMuted)
         }
     }
 }

@@ -193,6 +193,24 @@ data class LibraryRootDto(
 )
 
 @Serializable
+data class LibraryFolderDto(
+    val name: String = "",
+    val path: String = "",
+    val videos: Int = 0,
+    val children: List<LibraryFolderDto> = emptyList(),
+)
+
+@Serializable
+data class LibraryRootFolderDto(
+    val rootId: Long = 0,
+    val rootPath: String = "",
+    val name: String = "",
+    val path: String = "",
+    val videos: Int = 0,
+    val children: List<LibraryFolderDto> = emptyList(),
+)
+
+@Serializable
 data class JobDto(
     val id: Long,
     val type: String,

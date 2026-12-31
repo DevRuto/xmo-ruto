@@ -29,6 +29,7 @@ const LIBRARY_KEYS = [
   "collection",
   "savedFilters",
   "roots",
+  "folders",
   "similar",
   "stats",
   "pending",

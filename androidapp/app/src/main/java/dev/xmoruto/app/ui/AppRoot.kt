@@ -191,6 +191,7 @@ fun AppRoot(
                     onShuffle = viewModel::shuffle,
                     onSetOrder = viewModel::setOrder,
                     onSetRoot = viewModel::setRoot,
+                    onSetFolder = viewModel::setFolder,
                     onSetWatch = viewModel::setWatch,
                     onSetFavoriteOnly = viewModel::setFavoriteOnly,
                     onSetMinRating = viewModel::setMinRating,

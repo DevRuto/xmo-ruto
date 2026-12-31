@@ -1,5 +1,12 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { normalizeSearch, type SavedFilterDto, type StatsDto } from "@xmo/shared";
+import { Link, Outlet, useRouterState, useSearch } from "@tanstack/react-router";
+import {
+  decodeVideoFilter,
+  type LibraryFolderDto,
+  type LibraryRootFolderDto,
+  normalizeSearch,
+  type SavedFilterDto,
+  type StatsDto,
+} from "@xmo/shared";
 import {
   Bookmark,
   ChevronDown,
@@ -23,12 +30,12 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useEventsState } from "../lib/events";
 import { formatBytes, formatCount, formatHours } from "../lib/format";
 import { usePrefs } from "../lib/prefs";
-import { useSavedFilters, useStats } from "../lib/queries";
+import { useFolders, useSavedFilters, useStats } from "../lib/queries";
 import { cn, ProgressBar, Spinner } from "./ui";
 
 const JOB_LABELS: Record<string, string> = {
@@ -169,21 +176,124 @@ function CollapsibleGroup({
   );
 }
 
+function FolderTreeLink({
+  rootId,
+  node,
+  depth,
+  collapsedPaths,
+  onToggleCollapse,
+  onNavigate,
+  activeRootId,
+  activePath,
+}: {
+  rootId: number;
+  node: LibraryFolderDto;
+  depth: number;
+  collapsedPaths: Set<string>;
+  onToggleCollapse: (key: string) => void;
+  onNavigate?: () => void;
+  activeRootId: number | null;
+  activePath: string | null;
+}) {
+  const key = `${rootId}:${node.path}`;
+  const hasChildren = node.children.length > 0;
+  const open = !collapsedPaths.has(key);
+  const active = activeRootId === rootId && (activePath ?? "") === node.path;
+  const search: Record<string, string> = node.path
+    ? { rootId: String(rootId), folder: node.path }
+    : { rootId: String(rootId) };
+
+  return (
+    <>
+      <div className="flex items-center" style={{ paddingLeft: depth * 14 }}>
+        {hasChildren ? (
+          <button
+            type="button"
+            onClick={() => onToggleCollapse(key)}
+            aria-expanded={open}
+            aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
+            className="flex h-6 w-5 shrink-0 items-center justify-center rounded text-zinc-600 transition-colors hover:bg-surface-2 hover:text-zinc-300"
+          >
+            <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />
+          </button>
+        ) : (
+          <span className="h-6 w-5 shrink-0" />
+        )}
+        <Link
+          to="/library"
+          search={search}
+          onClick={onNavigate}
+          title={node.path ? `${node.name} — ${node.path}` : node.name}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-2 text-[13px] transition-colors hover:bg-surface-2 hover:text-zinc-100",
+            active
+              ? "bg-gradient-to-r from-indigo-500/15 to-transparent font-semibold text-[#f4efe6]"
+              : "text-zinc-400",
+          )}
+        >
+          <FolderOpen
+            className={cn(
+              "h-3.5 w-3.5 shrink-0",
+              depth === 0 ? "text-indigo-400/80" : "text-zinc-500",
+            )}
+          />
+          <span className="min-w-0 flex-1 truncate">{node.name}</span>
+          <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
+            {formatCount(node.videos)}
+          </span>
+        </Link>
+      </div>
+      {hasChildren &&
+        open &&
+        node.children.map((child) => (
+          <FolderTreeLink
+            key={child.path}
+            rootId={rootId}
+            node={child}
+            depth={depth + 1}
+            collapsedPaths={collapsedPaths}
+            onToggleCollapse={onToggleCollapse}
+            onNavigate={onNavigate}
+            activeRootId={activeRootId}
+            activePath={activePath}
+          />
+        ))}
+    </>
+  );
+}
+
 function RailContent({
   collapsed,
   onNavigate,
   stats,
   savedFilters,
+  folders,
 }: {
   collapsed: boolean;
   onNavigate?: () => void;
   stats?: StatsDto;
   savedFilters: SavedFilterDto[];
+  folders: LibraryRootFolderDto[];
 }) {
   const { activeJob } = useEventsState();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const search = (useSearch({ strict: false }) ?? {}) as Record<string, string>;
+  const activeFilter = useMemo(
+    () => (pathname === "/library" ? decodeVideoFilter(search) : null),
+    [pathname, search],
+  );
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [savedOpen, setSavedOpen] = useState(true);
-  const roots = stats?.roots ?? [];
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
+
+  const toggleCollapsedPath = (key: string) => {
+    setCollapsedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -240,7 +350,7 @@ function RailContent({
           onNavigate={onNavigate}
         />
 
-        {roots.length > 0 && (
+        {folders.length > 0 && (
           <Reveal open={!collapsed}>
             <CollapsibleGroup
               label="Folders"
@@ -248,21 +358,18 @@ function RailContent({
               onToggle={() => setFoldersOpen((v) => !v)}
             >
               <div>
-                {roots.map((root) => (
-                  <Link
-                    key={root.id}
-                    to="/library"
-                    search={{ rootId: String(root.id) }}
-                    onClick={onNavigate}
-                    title={root.path}
-                    className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400/80" />
-                    <span className="min-w-0 flex-1 truncate">{root.name}</span>
-                    <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
-                      {formatCount(root.videos)}
-                    </span>
-                  </Link>
+                {folders.map((folder) => (
+                  <FolderTreeLink
+                    key={folder.rootId}
+                    rootId={folder.rootId}
+                    node={folder}
+                    depth={0}
+                    collapsedPaths={collapsedPaths}
+                    onToggleCollapse={toggleCollapsedPath}
+                    onNavigate={onNavigate}
+                    activeRootId={activeFilter?.rootId ?? null}
+                    activePath={activeFilter?.folder ?? null}
+                  />
                 ))}
               </div>
             </CollapsibleGroup>
@@ -363,6 +470,7 @@ export function AppShell() {
   const { railMode, toggleRail, blur, toggleBlur, muted, toggleMuted } = usePrefs();
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
+  const { data: folders = [] } = useFolders();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const isMobile = useMediaQuery("(max-width: 1023px)");
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -530,7 +638,12 @@ export function AppShell() {
               railWidth,
             )}
           >
-            <RailContent collapsed={collapsed} stats={stats} savedFilters={savedFilters} />
+            <RailContent
+              collapsed={collapsed}
+              stats={stats}
+              savedFilters={savedFilters}
+              folders={folders}
+            />
           </div>
         </aside>
 
@@ -579,6 +692,7 @@ export function AppShell() {
               onNavigate={() => setDrawerOpen(false)}
               stats={stats}
               savedFilters={savedFilters}
+              folders={folders}
             />
           </aside>
         </div>

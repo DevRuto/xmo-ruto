@@ -3,6 +3,7 @@ package dev.xmoruto.app.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.xmoruto.app.data.LibraryRootDto
+import dev.xmoruto.app.data.LibraryRootFolderDto
 import dev.xmoruto.app.data.SavedFilterDto
 import dev.xmoruto.app.data.SortField
 import dev.xmoruto.app.data.SortOrder
@@ -34,6 +35,7 @@ data class LibraryUiState(
     val error: String? = null,
     val tags: List<TagDto> = emptyList(),
     val roots: List<LibraryRootDto> = emptyList(),
+    val folders: List<LibraryRootFolderDto> = emptyList(),
     val savedFilters: List<SavedFilterDto> = emptyList(),
     val metadataLoaded: Boolean = false,
     val favoritePending: Set<Long> = emptySet(),
@@ -104,7 +106,11 @@ class LibraryViewModel(
         }
     }
     fun setOrder(order: SortOrder) = updateFilter { it.copy(order = order) }
-    fun setRoot(rootId: Long?) = updateFilter { it.copy(rootId = rootId) }
+    fun setRoot(rootId: Long?) = updateFilter {
+        it.copy(rootId = rootId, folder = if (rootId == it.rootId) it.folder else null)
+    }
+    fun setFolder(rootId: Long?, folder: String?) =
+        updateFilter { it.copy(rootId = rootId, folder = folder) }
     fun setWatch(watch: WatchFilter) = updateFilter { it.withWatch(watch) }
     fun setFavoriteOnly(enabled: Boolean) = updateFilter { it.copy(favorite = if (enabled) true else null) }
     fun setMinRating(rating: Double?) = updateFilter { it.copy(ratingMin = rating) }
@@ -210,11 +216,13 @@ class LibraryViewModel(
                 coroutineScope {
                     val tags = async { apiOrDefault(emptyList<TagDto>()) { api.tags() } }
                     val roots = async { apiOrDefault(emptyList<LibraryRootDto>()) { api.roots() } }
+                    val folders = async { apiOrDefault(emptyList<LibraryRootFolderDto>()) { api.folders() } }
                     val saved = async { apiOrDefault(emptyList<SavedFilterDto>()) { api.savedFilters() } }
                     _state.update {
                         it.copy(
                             tags = tags.await(),
                             roots = roots.await(),
+                            folders = folders.await(),
                             savedFilters = saved.await(),
                             metadataLoaded = true,
                         )

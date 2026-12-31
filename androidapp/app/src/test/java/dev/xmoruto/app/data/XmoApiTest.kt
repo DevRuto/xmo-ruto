@@ -144,6 +144,8 @@ class XmoApiTest {
                 tagsAny = listOf(2, 3),
                 favorite = true,
                 inProgress = false,
+                rootId = 9,
+                folder = "Archive/2026",
                 sort = SortField.LAST_PLAYED,
                 limit = 24,
                 offset = 24,
@@ -156,6 +158,8 @@ class XmoApiTest {
         assertEquals("2,3", request.queryParam("tagsAny"))
         assertEquals("true", request.queryParam("favorite"))
         assertEquals("false", request.queryParam("inProgress"))
+        assertEquals("9", request.queryParam("rootId"))
+        assertEquals("Archive/2026", request.queryParam("folder"))
         assertEquals("lastPlayed", request.queryParam("sort"))
         assertEquals("24", request.queryParam("limit"))
         assertEquals("24", request.queryParam("offset"))
@@ -167,6 +171,44 @@ class XmoApiTest {
         assertEquals(31_000L, result.videos.single().resumeMs)
         assertEquals("ambient", result.videos.single().tags.single().name)
         assertEquals("#63e6be", result.videos.single().tags.single().color)
+    }
+
+    @Test
+    fun foldersEndpointDecodesNestedTree() = runBlocking {
+        enqueue(
+            200,
+            """
+            [
+              {
+                "rootId": 2, "rootPath": "/videos", "name": "Videos", "path": "", "videos": 3,
+                "children": [
+                  {
+                    "name": "Archive", "path": "Archive", "videos": 2,
+                    "children": [
+                      { "name": "2026", "path": "Archive/2026", "videos": 2, "children": [] }
+                    ]
+                  }
+                ]
+              }
+            ]
+            """.trimIndent(),
+        )
+
+        val folders = api.folders()
+
+        assertEquals("/api/library/folders", takeRequest().path)
+        val root = folders.single()
+        assertEquals(2L, root.rootId)
+        assertEquals("Videos", root.name)
+        assertEquals(3, root.videos)
+        val archive = root.children.single()
+        assertEquals("Archive", archive.name)
+        assertEquals("Archive", archive.path)
+        assertEquals(2, archive.videos)
+        val year = archive.children.single()
+        assertEquals("Archive/2026", year.path)
+        assertEquals(2, year.videos)
+        assertTrue(year.children.isEmpty())
     }
 
     @Test
