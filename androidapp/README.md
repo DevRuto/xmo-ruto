@@ -71,15 +71,15 @@ The address and credential are only saved after `/api/auth/status` confirms the 
 
 ### Publishing an update
 
-1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`, then build: `.\gradlew.bat assembleDebug`.
-2. In the webapp, create an API key (Settings → API keys), then either upload `app/build/outputs/apk/debug/app-debug.apk` in Settings → Android app releases, or from `webapp/` run:
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`, then build the release APK: `.\gradlew.bat assembleRelease` (requires the untracked `keystore.properties` + release keystore so it is signed with the production key). Never publish `app-debug.apk`: debug signing does not match the installed release app and updates fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
+2. In the webapp, create an API key (Settings → API keys), then either upload `app/build/outputs/apk/release/app-release.apk` in Settings → Android app releases, or from `webapp/` run:
 
    ```powershell
    $env:XMO_API_KEY = "xmo_..."
-   npm run publish:android
+   npm run publish:android -- --apk ..\androidapp\app\build\outputs\apk\release\app-release.apk
    ```
 
-3. On the device, open Settings → About and press **Check for updates** (the app also checks on launch). The update dialog downloads the APK and opens Android's installer. The APK must be signed with the same key as the installed build; debug builds update debug builds.
+3. On the device, open Settings → About and press **Check for updates** (the app also checks on launch). The update dialog downloads the APK and opens Android's installer. The APK must be signed with the same key as the installed build; release builds update release builds, debug builds only update debug builds.
 
 ### Network security
 

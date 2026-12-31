@@ -33,19 +33,29 @@ const server = (arg("url") ?? process.env.XMO_SERVER_URL ?? "http://127.0.0.1:84
   "",
 );
 const apiKey = arg("key") ?? process.env.XMO_API_KEY ?? "";
+const releaseApkPath = path.join(
+  workspaceRoot,
+  "androidapp",
+  "app",
+  "build",
+  "outputs",
+  "apk",
+  "release",
+  "app-release.apk",
+);
+const debugApkPath = path.join(
+  workspaceRoot,
+  "androidapp",
+  "app",
+  "build",
+  "outputs",
+  "apk",
+  "debug",
+  "app-debug.apk",
+);
 const apkPath = path.resolve(
   process.cwd(),
-  arg("apk") ??
-    path.join(
-      workspaceRoot,
-      "androidapp",
-      "app",
-      "build",
-      "outputs",
-      "apk",
-      "debug",
-      "app-debug.apk",
-    ),
+  arg("apk") ?? (fs.existsSync(releaseApkPath) ? releaseApkPath : debugApkPath),
 );
 const versionCode = arg("version-code") ?? gradleVersionCode;
 const versionName = arg("version-name") ?? gradleVersionName;
@@ -55,7 +65,7 @@ if (flag("help") || (!versionCode && !gradleVersionCode)) {
   console.log(`Usage: npm run publish:android -- [options]
 
 Options:
-  --apk <path>           APK file (default androidapp/app/build/outputs/apk/debug/app-debug.apk)
+  --apk <path>           APK file (default app-release.apk if built, else app-debug.apk)
   --version-code <n>     Positive integer (default read from androidapp/app/build.gradle.kts)
   --version-name <name>  Display name, e.g. 0.2.0 (default read from build.gradle.kts)
   --notes <text>         Release notes
