@@ -62,4 +62,35 @@ class CreatorsViewModel(private val api: XmoApi) : ViewModel() {
             }
         }
     }
+
+    fun rateCreator(creatorId: Long, rating: Int) {
+        val previous = _state.value.creators.firstOrNull { it.id == creatorId } ?: return
+        if (previous.rating == rating) return
+        _state.update { current ->
+            current.copy(
+                creators = current.creators.map { if (it.id == creatorId) it.copy(rating = rating) else it },
+                error = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val updated = api.rateCreator(creatorId, rating)
+                _state.update { current ->
+                    current.copy(
+                        creators = current.creators.map { if (it.id == creatorId) updated else it },
+                        error = null,
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { current ->
+                    current.copy(
+                        creators = current.creators.map { if (it.id == creatorId) previous else it },
+                        error = errorText(error),
+                    )
+                }
+            }
+        }
+    }
 }

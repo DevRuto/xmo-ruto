@@ -34,6 +34,8 @@ data class CreatorDto(
     val name: String,
     val description: String = "",
     val imageKey: String? = null,
+    val createdAt: String = "",
+    val rating: Int = 0,
     val videoCount: Int? = null,
 )
 
@@ -300,6 +302,11 @@ data class SimilarResult(
 data class ProgressBody(
     val positionMs: Long,
     val completed: Boolean? = null,
+)
+
+@Serializable
+data class CreatorRatingBody(
+    val rating: Int,
 )
 
 @Serializable

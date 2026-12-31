@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,7 +66,10 @@ import dev.xmoruto.app.ui.components.ErrorBanner
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
 import dev.xmoruto.app.ui.components.ScreenHeader
+import dev.xmoruto.app.ui.components.SectionLabel
+import dev.xmoruto.app.ui.components.XmoChip
 import dev.xmoruto.app.ui.theme.Amber
+import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
 import dev.xmoruto.app.ui.theme.Surface0
@@ -73,17 +80,69 @@ import dev.xmoruto.app.ui.theme.TextMuted
 import dev.xmoruto.app.ui.theme.TextPrimary
 import dev.xmoruto.app.util.formatCount
 
+private enum class CreatorSort(val label: String) {
+    ALPHABET("Alphabet"),
+    ADDED("Date added"),
+    COUNT("Video count"),
+    RATING("Rating"),
+}
+
+private enum class CreatorRatingFilter(val label: String) {
+    ANY("Any rating"),
+    UNRATED("Unrated"),
+    ONE_PLUS("1+ stars"),
+    TWO_PLUS("2+ stars"),
+    THREE_PLUS("3+ stars"),
+    FOUR_PLUS("4+ stars"),
+    FIVE("5 stars"),
+}
+
+private fun CreatorRatingFilter.matches(rating: Int): Boolean = when (this) {
+    CreatorRatingFilter.ANY -> true
+    CreatorRatingFilter.UNRATED -> rating == 0
+    CreatorRatingFilter.ONE_PLUS -> rating >= 1
+    CreatorRatingFilter.TWO_PLUS -> rating >= 2
+    CreatorRatingFilter.THREE_PLUS -> rating >= 3
+    CreatorRatingFilter.FOUR_PLUS -> rating >= 4
+    CreatorRatingFilter.FIVE -> rating >= 5
+}
+
+private fun compareCreators(a: CreatorDto, b: CreatorDto, sort: CreatorSort): Int {
+    val result = when (sort) {
+        CreatorSort.ALPHABET -> a.name.compareTo(b.name, ignoreCase = true)
+        CreatorSort.ADDED -> a.createdAt.compareTo(b.createdAt)
+        CreatorSort.COUNT -> (a.videoCount ?: 0).compareTo(b.videoCount ?: 0)
+        CreatorSort.RATING -> a.rating.compareTo(b.rating)
+    }
+    if (result != 0) return result
+    val byName = a.name.compareTo(b.name, ignoreCase = true)
+    return if (byName != 0) byName else a.id.compareTo(b.id)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreatorsScreen(
     state: CreatorsUiState,
     baseUrl: String,
     onRefresh: () -> Unit,
+    onRateCreator: (Long, Int) -> Unit,
     onOpenCreator: (Long) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(state.creators, query) {
+    var sort by rememberSaveable { mutableStateOf(CreatorSort.COUNT) }
+    var ascending by rememberSaveable { mutableStateOf(false) }
+    var ratingFilter by rememberSaveable { mutableStateOf(CreatorRatingFilter.ANY) }
+    val filtered = remember(state.creators, query, ratingFilter, sort, ascending) {
         val needle = query.trim().lowercase()
-        if (needle.isEmpty()) state.creators else state.creators.filter { it.name.lowercase().contains(needle) }
+        state.creators
+            .filter { creator ->
+                (needle.isEmpty() || creator.name.lowercase().contains(needle)) &&
+                    ratingFilter.matches(creator.rating)
+            }
+            .sortedWith { a, b ->
+                val result = compareCreators(a, b, sort)
+                if (ascending) result else -result
+            }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefresh() }
@@ -108,6 +167,51 @@ fun CreatorsScreen(
                 onValueChange = { query = it.take(80) },
                 onClear = { query = "" },
             )
+        }
+        item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Sort")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CreatorSort.entries.forEach { option ->
+                        XmoChip(
+                            label = option.label,
+                            selected = sort == option,
+                            onClick = {
+                                sort = option
+                                ascending = option == CreatorSort.ALPHABET
+                            },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    XmoChip(
+                        label = "Ascending",
+                        selected = ascending,
+                        onClick = { ascending = true },
+                    )
+                    XmoChip(
+                        label = "Descending",
+                        selected = !ascending,
+                        onClick = { ascending = false },
+                    )
+                }
+                SectionLabel("Rating")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CreatorRatingFilter.entries.forEach { option ->
+                        XmoChip(
+                            label = option.label,
+                            selected = ratingFilter == option,
+                            onClick = { ratingFilter = option },
+                        )
+                    }
+                }
+            }
         }
         item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
             Row(
@@ -153,10 +257,13 @@ fun CreatorsScreen(
             item(key = "no-match", span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(
                     icon = Icons.Rounded.People,
-                    title = "No creators match “${query.trim()}”",
-                    description = "Try a different name or clear the search.",
-                    actionLabel = "Clear search",
-                    onAction = { query = "" },
+                    title = if (query.isNotBlank()) "No creators match “${query.trim()}”" else "No creators match these filters",
+                    description = "Try a different name, rating filter or clear the search.",
+                    actionLabel = "Clear filters",
+                    onAction = {
+                        query = ""
+                        ratingFilter = CreatorRatingFilter.ANY
+                    },
                 )
             }
         } else {
@@ -164,6 +271,7 @@ fun CreatorsScreen(
                 CreatorCard(
                     creator = creator,
                     baseUrl = baseUrl,
+                    onRate = { rating -> onRateCreator(creator.id, rating) },
                     onClick = { onOpenCreator(creator.id) },
                 )
             }
@@ -175,6 +283,7 @@ fun CreatorsScreen(
 private fun CreatorCard(
     creator: CreatorDto,
     baseUrl: String,
+    onRate: (Int) -> Unit,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -239,7 +348,22 @@ private fun CreatorCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                (1..5).forEach { star ->
+                    IconButton(
+                        onClick = { onRate(if (creator.rating == star) 0 else star) },
+                        modifier = Modifier.size(26.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (star <= creator.rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = if (star <= creator.rating) "Rated $star of 5" else "Rate $star of 5",
+                            tint = if (star <= creator.rating) Gold else TextFaint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = creator.description.ifBlank { "No details yet." },
                 style = MaterialTheme.typography.bodySmall,

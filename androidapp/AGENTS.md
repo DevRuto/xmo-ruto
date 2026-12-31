@@ -45,7 +45,7 @@ app/src/main/java/dev/xmoruto/app/
 │   ├── pairing/                PairingScreen + PairServerDialog (URL, username/password or API key)
 │   ├── deck/                   DeckViewModel + DeckScreen (On deck, rows, shelves, scan)
 │   ├── library/                LibraryViewModel + LibraryScreen (search, chips, filter sheet, grid)
-│   ├── creators/               CreatorsViewModel + portrait card grid with images
+│   ├── creators/               CreatorsViewModel + portrait card grid with images, ratings, sort and rating filter
 │   ├── collections/            CollectionsViewModel + list/detail screens
 │   ├── video/                  VideoViewModel + VideoScreen (ExoPlayer with OkHttpDataSource, actions)
 │   └── settings/               SettingsViewModel + SettingsScreen (connection, jobs, updates, switches)

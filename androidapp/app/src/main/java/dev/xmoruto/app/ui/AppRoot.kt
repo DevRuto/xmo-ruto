@@ -203,6 +203,7 @@ fun AppRoot(
                     state = state,
                     baseUrl = baseUrl,
                     onRefresh = viewModel::refresh,
+                    onRateCreator = viewModel::rateCreator,
                     onOpenCreator = { creatorId ->
                         navController.navigate("library?creatorId=$creatorId") {
                             launchSingleTop = true

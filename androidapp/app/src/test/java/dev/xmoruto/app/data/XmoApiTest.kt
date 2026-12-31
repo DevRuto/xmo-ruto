@@ -361,14 +361,31 @@ class XmoApiTest {
     fun decodesCreatorPortraits() = runBlocking {
         enqueue(
             200,
-            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","videoCount":4}]""",
+            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","createdAt":"2026-12-31T10:00:00.000Z","rating":4,"videoCount":4}]""",
         )
 
         val creators = api.creators()
         assertEquals("/api/creators", takeRequest().path)
         assertEquals(1L, creators.single().id)
         assertEquals("abc123.jpg", creators.single().imageKey)
+        assertEquals("2026-12-31T10:00:00.000Z", creators.single().createdAt)
+        assertEquals(4, creators.single().rating)
         assertEquals(4, creators.single().videoCount)
+    }
+
+    @Test
+    fun patchesCreatorRating() = runBlocking {
+        enqueue(
+            200,
+            """{"id":7,"name":"Addie Andrews","description":"","imageKey":null,"createdAt":"2026-12-31T10:00:00.000Z","rating":5,"videoCount":2}""",
+        )
+
+        val updated = api.rateCreator(7, 5)
+        val request = takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/creators/7", request.path)
+        assertEquals("""{"rating":5}""", request.body)
+        assertEquals(5, updated.rating)
     }
 
     @Test
