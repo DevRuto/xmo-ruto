@@ -20,7 +20,7 @@ This repo is a workspace for self-contained web apps, each in its own sibling fo
 
 ## Production deployment
 
-- Production webapp: `https://xmo.ruto.sh` (Docker Compose `webapp/docker-compose.prod.yml`). Run `deploy.sh` on the production host to `git pull --ff-only` and rebuild/restart the container (`ssh ruto@ssh.ruto.sh`).
+- Production webapp: `https://xmo.ruto.sh` (Docker Compose `webapp/docker-compose.prod.yml`). Run `deploy.sh` on the production host to `git pull --ff-only` and rebuild/restart the container (`ssh ruto@ssh.ruto.sh`). Agents must not use SSH/SCP/SFTP (`bash` SSH commands are denied in `kilo.json`); interact with prod only through the `https://xmo.ruto.sh` API.
 - Production credentials live in the git-ignored root `.env` (`PROD_XMO`, `PROD_API_KEY`). Never commit `.env` or print the key.
 - Android releases for prod must always be the release-signed APK built with `.\gradlew.bat assembleRelease` (`app/build/outputs/apk/release/app-release.apk`, signed with the prod keystore in `androidapp/keystore.properties` / `release-keystore.jks`). Never publish the debug APK (`app-debug.apk`) — its signature differs from the installed prod app and updates fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
 - Publish Android releases through the production webapp's **Settings → Android app releases** upload (choose the release APK), or from the CLI with `PROD_API_KEY` loaded from the git-ignored root `.env` (`PROD_XMO`, `PROD_API_KEY`). From `webapp/`: `$env:XMO_API_KEY = $PROD_API_KEY; npm run publish:android -- --url $PROD_XMO --apk ..\androidapp\app\build\outputs\apk\release\app-release.apk --notes "<notes>"`. Never commit `.env` or print the key. Publishing an APK does not restart the server.
