@@ -1,11 +1,11 @@
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
-export type RailMode = "full" | "mini" | "hidden";
+export type RailMode = "full" | "mini";
 
 interface PrefsValue {
   railMode: RailMode;
   setRailMode: (mode: RailMode) => void;
-  cycleRail: () => void;
+  toggleRail: () => void;
   blur: boolean;
   toggleBlur: () => void;
 }
@@ -17,8 +17,7 @@ const BLUR_KEY = "xmo.blur";
 
 function readRailMode(): RailMode {
   try {
-    const stored = localStorage.getItem(RAIL_KEY);
-    return stored === "mini" || stored === "hidden" ? stored : "full";
+    return localStorage.getItem(RAIL_KEY) === "mini" ? "mini" : "full";
   } catch {
     return "full";
   }
@@ -56,8 +55,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const value: PrefsValue = {
     railMode,
     setRailMode,
-    cycleRail: () =>
-      setRailMode((mode) => (mode === "full" ? "mini" : mode === "mini" ? "hidden" : "full")),
+    toggleRail: () => setRailMode((mode) => (mode === "full" ? "mini" : "full")),
     blur,
     toggleBlur: () => setBlur((value) => !value),
   };

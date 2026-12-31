@@ -117,12 +117,12 @@ function CollapsibleGroup({
 
 function RailContent({
   collapsed,
-  onCycleRail,
+  onToggleRail,
   stats,
   savedFilters,
 }: {
   collapsed: boolean;
-  onCycleRail: () => void;
+  onToggleRail: () => void;
   stats?: StatsDto;
   savedFilters: SavedFilterDto[];
 }) {
@@ -131,6 +131,7 @@ function RailContent({
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [savedOpen, setSavedOpen] = useState(true);
   const roots = stats?.roots ?? [];
+  const railToggleLabel = collapsed ? "Expand menu" : "Collapse menu";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -160,9 +161,10 @@ function RailContent({
         <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
           <button
             type="button"
-            onClick={onCycleRail}
-            title="Menu: full, icons only, hidden"
-            aria-label="Menu: full, icons only, hidden"
+            onClick={onToggleRail}
+            title={railToggleLabel}
+            aria-label={railToggleLabel}
+            aria-expanded={!collapsed}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-zinc-400 transition-colors hover:bg-surface-3 hover:text-white"
           >
             <Menu className="h-4 w-4" />
@@ -319,7 +321,7 @@ function RailContent({
 
 export function AppShell() {
   const { activeJob } = useEventsState();
-  const { railMode, cycleRail, setRailMode } = usePrefs();
+  const { railMode, toggleRail } = usePrefs();
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -352,21 +354,19 @@ export function AppShell() {
         </div>
       )}
 
-      {railMode !== "hidden" && (
-        <aside
-          className={cn(
-            "hidden shrink-0 border-r border-line bg-surface-1 lg:flex lg:flex-col",
-            collapsed ? "w-[68px]" : "w-[240px]",
-          )}
-        >
-          <RailContent
-            collapsed={collapsed}
-            onCycleRail={cycleRail}
-            stats={stats}
-            savedFilters={savedFilters}
-          />
-        </aside>
-      )}
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r border-line bg-surface-1 lg:flex lg:flex-col",
+          collapsed ? "w-[68px]" : "w-[240px]",
+        )}
+      >
+        <RailContent
+          collapsed={collapsed}
+          onToggleRail={toggleRail}
+          stats={stats}
+          savedFilters={savedFilters}
+        />
+      </aside>
 
       {!drawerOpen && (
         <button
@@ -374,10 +374,7 @@ export function AppShell() {
           onClick={() => setDrawerOpen(true)}
           aria-label="Open navigation"
           title="Open navigation"
-          className={cn(
-            "fixed left-3 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface-1/90 text-zinc-300 shadow-lg shadow-black/40 backdrop-blur transition-colors hover:bg-surface-3 hover:text-white",
-            railMode === "hidden" ? "flex" : "flex lg:hidden",
-          )}
+          className="fixed left-3 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface-1 text-zinc-300 shadow-lg shadow-black/40 transition-colors hover:bg-surface-3 hover:text-white lg:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -394,10 +391,7 @@ export function AppShell() {
           <aside className="absolute inset-y-0 left-0 flex w-[270px] max-w-[86vw] flex-col border-r border-line bg-surface-1 shadow-2xl shadow-black/60">
             <RailContent
               collapsed={false}
-              onCycleRail={() => {
-                setRailMode("full");
-                setDrawerOpen(false);
-              }}
+              onToggleRail={() => setDrawerOpen(false)}
               stats={stats}
               savedFilters={savedFilters}
             />

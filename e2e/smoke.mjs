@@ -124,21 +124,22 @@ try {
     await page.waitForTimeout(500);
     await shot("10-library");
 
-    // Rail: mini -> hidden -> drawer -> full.
-    const railToggle = page.getByRole("button", { name: "Menu: full, icons only, hidden" });
-    await railToggle.first().click();
+    // Rail: two states — expanded <-> icons only.
+    await page.getByRole("button", { name: "Collapse menu" }).first().click();
     await page.waitForTimeout(300);
     await shot("11-rail-mini");
-    await page.getByRole("button", { name: "Menu: full, icons only, hidden" }).first().click();
+    const expandBtn = page.getByRole("button", { name: "Expand menu" });
+    check((await expandBtn.count()) > 0, "hamburger collapses the rail to icons only");
+    await expandBtn.first().click();
     await page.waitForTimeout(300);
-    const openNav = page.getByRole("button", { name: "Open navigation" });
-    check((await openNav.count()) > 0, "hidden rail mode shows the floating menu button");
-    await shot("12-rail-hidden");
-    await openNav.first().click();
-    await page.waitForTimeout(300);
-    await shot("13-rail-drawer");
-    await page.getByRole("button", { name: "Menu: full, icons only, hidden" }).last().click();
-    await page.waitForTimeout(300);
+    check(
+      (await page.getByRole("button", { name: "Collapse menu" }).count()) > 0,
+      "hamburger expands the rail back to full",
+    );
+    check(
+      (await page.getByRole("button", { name: "Open navigation" }).count()) === 0,
+      "no hidden rail state / floating menu on desktop",
+    );
 
     // Filters: open panel, filter by the first tag, verify count label changes, then clear.
     await page.getByRole("button", { name: "Filters", exact: true }).click();

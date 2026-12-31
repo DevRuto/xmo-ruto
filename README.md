@@ -5,7 +5,7 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 ## Features
 
 - **Replay-deck identity** — a warm graphite UI with amber signal colour and mint accents, set in Bricolage Grotesque (display) and JetBrains Mono (timestamps, stats, labels).
-- **Start page & rail** — the home screen has an "On deck" hero for the video you paused, then numbered rows for Up next, Random (Reshuffle), Fresh from the scanner, Starred and Shelves (fanned folder stacks). The collapsible rail switches between full, icons-only and hidden and includes a folder tree, saved-filter tree and library totals.
+- **Start page & rail** — the home screen has an "On deck" hero for the video you paused, then numbered rows for Up next, Random (Reshuffle), Fresh from the scanner, Starred and Shelves (fanned folder stacks). The collapsible rail toggles between expanded and icons-only and includes a folder tree, saved-filter tree and library totals.
 - **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, and optional folder watching.
 - **Play in the browser** — direct range streaming for browser-friendly MP4/WebM; on-demand HLS remux (`-c copy`, no re-encode) for Matroska; transcode fallback for other codecs. Resume position, play count, markers, keyboard shortcuts, picture-in-picture, fullscreen.
 - **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Cards show a mono duration stamp, circular selection pick, amber star, resume bar and caption underneath (title, date, resolution, tags).
