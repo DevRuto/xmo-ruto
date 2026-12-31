@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val recordedFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.US)
@@ -24,6 +25,11 @@ fun formatDuration(ms: Long?): String {
     } else {
         String.format(Locale.US, "%d:%02d", minutes, seconds)
     }
+}
+
+fun formatSeekOffset(deltaMs: Long): String {
+    if (deltaMs == 0L) return "0:00"
+    return (if (deltaMs > 0) "+" else "-") + formatDuration(abs(deltaMs))
 }
 
 fun formatTimePrecise(ms: Long): String {

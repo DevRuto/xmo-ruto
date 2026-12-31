@@ -289,6 +289,11 @@ fun AppRoot(
                     mutePlayback = appState.mutePlayback,
                     onBack = { navController.popBackStack() },
                     onOpenVideo = { nextId -> navController.navigate("video/$nextId") },
+                    onOpenCreator = { creatorId ->
+                        navController.navigate("library?creatorId=$creatorId") {
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
         }

@@ -12,6 +12,10 @@ class FormattersTest {
         assertEquals("0:01", formatDuration(500))
         assertEquals("1:05", formatDuration(65_000))
         assertEquals("1:00:05", formatDuration(3_605_000))
+        assertEquals("0:00", formatSeekOffset(0))
+        assertEquals("+0:15", formatSeekOffset(15_000))
+        assertEquals("-1:05", formatSeekOffset(-65_000))
+        assertEquals("+1:00:05", formatSeekOffset(3_605_000))
     }
 
     @Test

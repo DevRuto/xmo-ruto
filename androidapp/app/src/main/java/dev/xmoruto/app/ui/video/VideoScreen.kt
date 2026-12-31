@@ -30,12 +30,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -60,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +116,7 @@ import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
 import dev.xmoruto.app.ui.theme.LineSoft
+import dev.xmoruto.app.ui.theme.MonoFont
 import dev.xmoruto.app.ui.theme.Surface0
 import dev.xmoruto.app.ui.theme.Surface1
 import dev.xmoruto.app.ui.theme.Surface2
@@ -118,9 +129,11 @@ import dev.xmoruto.app.util.formatDuration
 import dev.xmoruto.app.util.formatFps
 import dev.xmoruto.app.util.formatRecorded
 import dev.xmoruto.app.util.formatRelative
+import dev.xmoruto.app.util.formatSeekOffset
 import dev.xmoruto.app.util.resolutionLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 
 private class PlayerHandle {
     var currentPositionMs: () -> Long = { 0L }
@@ -135,6 +148,7 @@ fun VideoScreen(
     mutePlayback: Boolean,
     onBack: () -> Unit,
     onOpenVideo: (Long) -> Unit,
+    onOpenCreator: (Long) -> Unit,
 ) {
     val viewModel = rememberAppViewModel("video:$videoId:$baseUrl") {
         VideoViewModel(videoId, it.api, it.appScope)
@@ -145,6 +159,11 @@ fun VideoScreen(
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val brightness = remember(context) { PlayerBrightnessController(context) }
+
+    DisposableEffect(brightness) {
+        onDispose { brightness.restore() }
+    }
 
     val playerSession = rememberPlayerSession(
         url = state.playbackUrl,
@@ -238,6 +257,7 @@ fun VideoScreen(
                                 if (playerSession != null && !fullscreen) {
                                     PlayerViewport(
                                         session = playerSession,
+                                        brightness = brightness,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     FullscreenButton(
@@ -290,6 +310,7 @@ fun VideoScreen(
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onSetRating = viewModel::setRating,
                                 onMarkPlayed = viewModel::markPlayed,
+                                onOpenCreator = onOpenCreator,
                             )
                         }
 
@@ -338,6 +359,7 @@ fun VideoScreen(
             Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                 PlayerViewport(
                     session = playerSession,
+                    brightness = brightness,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Row(
@@ -604,12 +626,17 @@ private fun rememberPlayerSession(
 @Composable
 private fun PlayerViewport(
     session: PlayerSession,
+    brightness: PlayerBrightnessController,
     modifier: Modifier = Modifier,
 ) {
+    val hudState = remember { PlayerHudState() }
+    DisposableEffect(hudState) {
+        onDispose { hudState.reset() }
+    }
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                SeekablePlayerView(ctx, hudState, brightness).apply {
                     useController = true
                     keepScreenOn = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
@@ -621,6 +648,7 @@ private fun PlayerViewport(
                 if (view.player !== session.player) view.player = session.player
             },
             onRelease = { view ->
+                hudState.reset()
                 if (session.attachedView === view) {
                     session.attachedView = null
                     if (view.player === session.player) view.player = null
@@ -628,6 +656,10 @@ private fun PlayerViewport(
             },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (hudState.active) {
+            PlayerGestureHud(hudState)
+        }
 
         val errorMessage = session.errorMessage
         if (errorMessage != null) {
@@ -655,6 +687,98 @@ private fun PlayerViewport(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerGestureHud(state: PlayerHudState) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.Black.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+            ) {
+                when (state.kind) {
+                    PlayerHudKind.SEEK -> {
+                        val delta = state.targetPositionMs - state.startPositionMs
+                        HudIcon(if (delta < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward)
+                        Spacer(Modifier.height(4.dp))
+                        HudValue(formatDuration(state.targetPositionMs))
+                        Spacer(Modifier.height(2.dp))
+                        HudCaption("${formatSeekOffset(delta)} Â· ${formatDuration(state.durationMs)}")
+                    }
+                    PlayerHudKind.BRIGHTNESS -> {
+                        HudIcon(
+                            if (state.fraction <= 0.5f) Icons.Rounded.BrightnessMedium else Icons.Rounded.BrightnessHigh,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        HudValue("${(state.fraction * 100f).roundToInt()}%")
+                        Spacer(Modifier.height(2.dp))
+                        HudCaption("Brightness")
+                    }
+                    PlayerHudKind.VOLUME -> {
+                        HudIcon(
+                            when {
+                                state.fraction <= 0f -> Icons.AutoMirrored.Rounded.VolumeOff
+                                state.fraction < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        HudValue("${(state.fraction * 100f).roundToInt()}%")
+                        Spacer(Modifier.height(2.dp))
+                        HudCaption("Volume")
+                    }
+                    PlayerHudKind.PLAYBACK -> {
+                        HudIcon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (state.playing) "Playing" else "Paused",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = AmberLight,
+        modifier = Modifier.size(26.dp),
+    )
+}
+
+@Composable
+private fun HudValue(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.headlineMedium.copy(
+            fontFamily = MonoFont,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = Color.White,
+    )
+}
+
+@Composable
+private fun HudCaption(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFont),
+        color = AmberSoft,
+    )
 }
 
 @Composable
@@ -706,6 +830,7 @@ private fun VideoInfoSection(
     onToggleFavorite: () -> Unit,
     onSetRating: (Int) -> Unit,
     onMarkPlayed: () -> Unit,
+    onOpenCreator: (Long) -> Unit,
 ) {
     val video = state.video ?: return
     Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 16.dp)) {
@@ -751,7 +876,11 @@ private fun VideoInfoSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 video.creators.forEach { creator ->
-                    XmoChip(label = creator.name, leading = Icons.Rounded.Person)
+                    XmoChip(
+                        label = creator.name,
+                        leading = Icons.Rounded.Person,
+                        onClick = { onOpenCreator(creator.id) },
+                    )
                 }
                 video.tags.forEach { tag -> TagPill(tag = tag) }
             }
