@@ -15,6 +15,8 @@ import {
   Settings,
   Tag,
   Users,
+  Volume2,
+  VolumeX,
   Wifi,
   WifiOff,
   X,
@@ -346,7 +348,7 @@ function RailContent({
 
 export function AppShell() {
   const { activeJob, connected } = useEventsState();
-  const { railMode, toggleRail, blur, toggleBlur } = usePrefs();
+  const { railMode, toggleRail, blur, toggleBlur, muted, toggleMuted } = usePrefs();
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -457,6 +459,22 @@ export function AppShell() {
           )}
         >
           {blur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleMuted}
+          aria-pressed={muted}
+          title={muted ? "Unmute video audio" : "Mute video audio"}
+          aria-label={muted ? "Unmute video audio" : "Mute video audio"}
+          className={cn(
+            "flex h-9 w-9 items-center justify-center rounded-lg border transition-colors",
+            muted
+              ? "border-indigo-400 bg-indigo-500 text-[#1a1208]"
+              : "border-line text-zinc-400 hover:bg-surface-2 hover:text-white",
+          )}
+        >
+          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
         </button>
 
         <div

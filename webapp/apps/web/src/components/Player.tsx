@@ -22,6 +22,7 @@ import {
 } from "react";
 import { api } from "../lib/api";
 import { formatDuration, formatTimePrecise, spriteSheetUrl, thumbnailUrl } from "../lib/format";
+import { usePrefs } from "../lib/prefs";
 import { usePlayback, useSettings } from "../lib/queries";
 import { Button, cn, Spinner } from "./ui";
 
@@ -42,6 +43,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const qc = useQueryClient();
   const playbackQuery = usePlayback(video.id);
   const { data: settings } = useSettings();
+  const { muted: globalMuted } = usePrefs();
 
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -150,6 +152,12 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
     el.volume = initial;
     setVolume(initial);
   }, [settings?.defaultVolume]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = globalMuted || muted;
+  }, [globalMuted, muted]);
 
   useEffect(() => {
     const onUnload = () => {
@@ -271,7 +279,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
           break;
         case "m":
           event.preventDefault();
-          el.muted = !el.muted;
+          setMuted((value) => !value);
           break;
         default:
           break;
@@ -452,7 +460,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
         onVolumeChange={(event) => {
           const el = event.currentTarget;
           setVolume(el.volume);
-          setMuted(el.muted);
+          if (!globalMuted) setMuted(el.muted);
         }}
       />
 
@@ -639,13 +647,11 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
               variant="ghost"
               size="icon-sm"
               className="text-zinc-200 hover:bg-white/15"
-              onClick={() => {
-                const el = videoRef.current;
-                if (el) el.muted = !el.muted;
-              }}
-              aria-label={muted ? "Unmute" : "Mute"}
+              onClick={() => setMuted((value) => !value)}
+              aria-label={muted || globalMuted ? "Unmute" : "Mute"}
+              title={globalMuted ? "Muted globally from the top bar" : undefined}
             >
-              {muted || volume === 0 ? (
+              {muted || globalMuted || volume === 0 ? (
                 <VolumeX className="h-4 w-4" />
               ) : (
                 <Volume2 className="h-4 w-4" />
@@ -656,13 +662,13 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
               min={0}
               max={1}
               step={0.05}
-              value={muted ? 0 : volume}
+              value={muted || globalMuted ? 0 : volume}
               onChange={(event) => {
                 const el = videoRef.current;
                 if (!el) return;
                 const value = Number(event.target.value);
                 el.volume = value;
-                el.muted = value === 0;
+                el.muted = globalMuted || value === 0;
               }}
               className="h-1 w-20 cursor-pointer"
               aria-label="Volume"

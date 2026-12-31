@@ -8,12 +8,15 @@ interface PrefsValue {
   toggleRail: () => void;
   blur: boolean;
   toggleBlur: () => void;
+  muted: boolean;
+  toggleMuted: () => void;
 }
 
 const PrefsContext = createContext<PrefsValue | null>(null);
 
 const RAIL_KEY = "xmo.railMode";
 const BLUR_KEY = "xmo.blur";
+const MUTED_KEY = "xmo.muted";
 
 function readRailMode(): RailMode {
   try {
@@ -31,9 +34,18 @@ function readBlur(): boolean {
   }
 }
 
+function readMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [railMode, setRailMode] = useState<RailMode>(readRailMode);
   const [blur, setBlur] = useState<boolean>(readBlur);
+  const [muted, setMuted] = useState<boolean>(readMuted);
 
   useEffect(() => {
     try {
@@ -52,12 +64,22 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     }
   }, [blur]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(MUTED_KEY, muted ? "on" : "off");
+    } catch {
+      // storage unavailable
+    }
+  }, [muted]);
+
   const value: PrefsValue = {
     railMode,
     setRailMode,
     toggleRail: () => setRailMode((mode) => (mode === "full" ? "mini" : "full")),
     blur,
     toggleBlur: () => setBlur((value) => !value),
+    muted,
+    toggleMuted: () => setMuted((value) => !value),
   };
 
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
