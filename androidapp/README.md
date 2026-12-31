@@ -1,6 +1,6 @@
 # xmo-ruto for Android
 
-Native Android companion for the self-hosted **xmo-ruto** webapp. It pairs with a running webapp server by address and then reads and writes the same library catalog through the webapp's `/api`: the same videos, resume positions, play counts, stars, ratings, markers, collections, saved filters and background jobs.
+Native Android companion for the self-hosted **xmo-ruto** webapp. It pairs with a running webapp server by address and then reads and writes the same library catalog through the webapp's `/api`: the same videos, resume positions, play counts, stars, ratings, collections, saved filters and background jobs.
 
 The app is a standalone Gradle project and does not import anything from `webapp/`.
 
@@ -8,10 +8,10 @@ The app is a standalone Gradle project and does not import anything from `webapp
 
 - **Pairing** — enter a server URL, verify `/api/health`, then save it on-device with DataStore. Re-pair, open the web UI in a browser, or forget the server from Settings.
 - **Deck** — "Your deck." home screen with the On deck hero (resume bar, paused position), numbered Up next, Random with Reshuffle, Fresh from the scanner, Starred and Shelves rows built from the same `/api/stats` and `/api/videos` responses as the webapp.
-- **Library** — FTS search, sort and order, folder, watch state (unplayed / in progress / played), minimum rating, starred, markers, tag matching, saved filters, optimistic star toggles and paginated loading.
+- **Library** — FTS search, sort and order, folder, watch state (unplayed / in progress / played), minimum rating, starred, tag matching, saved filters, optimistic star toggles and paginated loading.
 - **Collections** — browse, create, open and delete collections; play or open their videos in the shared grid.
 - **Playback** — Media3 ExoPlayer handles the playback strategy returned by `/api/videos/:id/playback`: direct HTTP Range streaming or HLS remux/transcode. Resume position, automatic play count on first playback, periodic progress saves, completion reset, pause/seek controls and a "Jump / Start over" resume strip.
-- **Markers and metadata** — add a marker at the playhead, jump to or delete markers, star, rate 1–5, mark played, and inspect technical details.
+- **Metadata** — star, rate 1–5, mark played, and inspect technical details.
 - **Jobs** — trigger library scan, thumbnail rebuild, sprite rebuild and cache cleanup; watch active progress and recent job history, and cancel the active job.
 - **Preferences** — blur previews (press and hold a card to peek) and start playback muted; both persist on-device.
 - **Replay-deck identity** — warm graphite, amber signal colour, mint status accents, Bricolage Grotesque display type and JetBrains Mono labels, bundled as variable fonts under the SIL Open Font License (see `licenses/`).
@@ -113,7 +113,7 @@ The screens mirror the webapp routes: `deck`, `library` (with optional folder id
 ## API pairing notes
 
 - Base URL is normalized (scheme added when missing, trailing slash and query/fragment removed); relative paths returned by the server, such as `/api/media/videos/4/hls/index.m3u8`, are resolved against it.
-- Filter query parameters mirror `webapp/packages/shared/src/filter.ts` (`q`, `tagsAll`, `tagsAny`, `tagsExclude`, `creators`, `collections`, `ratingMin`, `ratingMax`, `favorite`, `played`, `inProgress`, `rootId`, `hasMarkers`, `minDurationMs`, `maxDurationMs`, `minHeight`, recorded/added date bounds, `sort`, `order`, `limit`, `offset`).
+- Filter query parameters mirror `webapp/packages/shared/src/filter.ts` (`q`, `tagsAll`, `tagsAny`, `tagsExclude`, `creators`, `collections`, `ratingMin`, `ratingMax`, `favorite`, `played`, `inProgress`, `rootId`, `minDurationMs`, `maxDurationMs`, `minHeight`, recorded/added date bounds, `sort`, `order`, `limit`, `offset`).
 - Progress saves call `POST /api/videos/:id/progress` every few seconds while playing, on pause, and on leaving the player; `completed: true` resets the resume point when playback ends. The first time a video actually starts playing, the app calls `POST /api/videos/:id/played` once, matching the web player.
 - Saved filters are decoded from the webapp's `filterJson` search-parameter object, so smart collections saved in the browser show up in the Android filter sheet.
 

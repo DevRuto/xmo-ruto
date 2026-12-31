@@ -100,7 +100,6 @@ fun LibraryScreen(
     onSetRoot: (Long?) -> Unit,
     onSetWatch: (WatchFilter) -> Unit,
     onSetFavoriteOnly: (Boolean) -> Unit,
-    onSetHasMarkers: (Boolean) -> Unit,
     onSetMinRating: (Double?) -> Unit,
     onToggleTag: (Long) -> Unit,
     onApplySavedFilter: (SavedFilterDto) -> Unit,
@@ -274,7 +273,6 @@ fun LibraryScreen(
                 onSetRoot = onSetRoot,
                 onSetWatch = onSetWatch,
                 onSetFavoriteOnly = onSetFavoriteOnly,
-                onSetHasMarkers = onSetHasMarkers,
                 onSetMinRating = onSetMinRating,
                 onToggleTag = onToggleTag,
                 onApplySavedFilter = {
@@ -343,7 +341,6 @@ private fun FilterSheetContent(
     onSetRoot: (Long?) -> Unit,
     onSetWatch: (WatchFilter) -> Unit,
     onSetFavoriteOnly: (Boolean) -> Unit,
-    onSetHasMarkers: (Boolean) -> Unit,
     onSetMinRating: (Double?) -> Unit,
     onToggleTag: (Long) -> Unit,
     onApplySavedFilter: (SavedFilterDto) -> Unit,
@@ -468,11 +465,6 @@ private fun FilterSheetContent(
                 label = "Starred only",
                 selected = filter.favorite == true,
                 onClick = { onSetFavoriteOnly(filter.favorite != true) },
-            )
-            XmoChip(
-                label = "Has markers",
-                selected = filter.hasMarkers == true,
-                onClick = { onSetHasMarkers(filter.hasMarkers != true) },
             )
         }
 

@@ -159,7 +159,6 @@ fun AppRoot(
                     onSetRoot = viewModel::setRoot,
                     onSetWatch = viewModel::setWatch,
                     onSetFavoriteOnly = viewModel::setFavoriteOnly,
-                    onSetHasMarkers = viewModel::setHasMarkers,
                     onSetMinRating = viewModel::setMinRating,
                     onToggleTag = viewModel::toggleTag,
                     onApplySavedFilter = viewModel::applySavedFilter,

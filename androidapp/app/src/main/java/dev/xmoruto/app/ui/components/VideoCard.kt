@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.xmoruto.app.data.VideoSummary
 import dev.xmoruto.app.data.thumbnailUrl
-import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.AmberSoft
 import dev.xmoruto.app.ui.theme.Danger
 import dev.xmoruto.app.ui.theme.Gold
@@ -234,14 +233,6 @@ fun VideoCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (video.markerCount > 0) {
-                    Text(
-                        text = "${video.markerCount} mark${if (video.markerCount == 1) "" else "s"}",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp, fontSize = 10.sp),
-                        color = Amber.copy(alpha = 0.85f),
-                        maxLines = 1,
-                    )
-                }
             }
             Spacer(Modifier.height(1.dp))
             Text(

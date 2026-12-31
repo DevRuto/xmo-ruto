@@ -6,10 +6,12 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
@@ -124,7 +126,7 @@ class XmoApiTest {
                   "recordedAt": "2026-12-30T22:15:00.000Z",
                   "favorite": true, "durationMs": 93000, "width": 1920, "height": 1080,
                   "resumeMs": 31000, "playCount": 2, "thumbKey": "v4",
-                  "fileStatus": "present", "markerCount": 1,
+                  "fileStatus": "present",
                   "tags": [{ "id": 2, "name": "ambient", "color": "#63e6be" }],
                   "unknownFutureField": "ignored"
                 }
@@ -169,7 +171,7 @@ class XmoApiTest {
     fun updateVideoSendsOnlyProvidedFields() = runBlocking {
         enqueue(
             200,
-            """{"id":4,"title":"Late night replay","favorite":true,"markers":[],"files":[],"collectionIds":[]}""",
+            """{"id":4,"title":"Late night replay","favorite":true,"files":[],"collectionIds":[]}""",
         )
 
         val updated = api.updateVideo(4, VideoPatch(favorite = true, rating = 5))
@@ -212,14 +214,10 @@ class XmoApiTest {
     }
 
     @Test
-    fun decodesPlaybackMarkersAndCollections() = runBlocking {
+    fun decodesPlaybackAndCollections() = runBlocking {
         enqueue(
             200,
             """{"strategy":"hls","url":"/api/media/videos/4/hls/index.m3u8","fileId":9,"transcoded":true}""",
-        )
-        enqueue(
-            200,
-            """{"id":8,"videoId":4,"startMs":12000,"endMs":null,"title":"Highlight","tagId":2,"tagName":"ambient"}""",
         )
         enqueue(
             200,
@@ -227,20 +225,14 @@ class XmoApiTest {
         )
 
         val playback = api.playback(4)
-        val marker = api.createMarker(4, 12_000, title = "Highlight")
         val collection = api.collection(3)
 
         assertEquals("hls", playback.strategy)
         assertEquals("/api/media/videos/4/hls/index.m3u8", playback.url)
         assertEquals(9L, playback.fileId)
-        assertEquals("Highlight", marker.title)
-        assertEquals("ambient", marker.tagName)
         assertEquals("Late night", collection.name)
 
         assertEquals("/api/videos/4/playback", takeRequest().path)
-        val markerRequest = takeRequest()
-        assertEquals("/api/videos/4/markers", markerRequest.path)
-        assertEquals("""{"startMs":12000,"title":"Highlight"}""", markerRequest.body)
         assertEquals("/api/collections/3", takeRequest().path)
     }
 

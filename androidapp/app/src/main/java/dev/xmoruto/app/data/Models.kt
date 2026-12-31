@@ -37,17 +37,6 @@ data class CreatorDto(
 )
 
 @Serializable
-data class MarkerDto(
-    val id: Long,
-    val videoId: Long,
-    val startMs: Long,
-    val endMs: Long? = null,
-    val title: String = "",
-    val tagId: Long? = null,
-    val tagName: String? = null,
-)
-
-@Serializable
 data class VideoSummary(
     val id: Long,
     val title: String,
@@ -77,7 +66,6 @@ data class VideoSummary(
     val updatedAt: String? = null,
     val tags: List<TagDto> = emptyList(),
     val creators: List<CreatorDto> = emptyList(),
-    val markerCount: Int = 0,
 )
 
 @Serializable
@@ -122,10 +110,8 @@ data class VideoDetail(
     val updatedAt: String? = null,
     val tags: List<TagDto> = emptyList(),
     val creators: List<CreatorDto> = emptyList(),
-    val markerCount: Int = 0,
     val phash: String? = null,
     val files: List<VideoFileDto> = emptyList(),
-    val markers: List<MarkerDto> = emptyList(),
     val collectionIds: List<Long> = emptyList(),
 )
 
@@ -256,7 +242,6 @@ data class StatsDto(
     val tags: Int = 0,
     val creators: Int = 0,
     val collections: Int = 0,
-    val markers: Int = 0,
     val roots: List<RootStats> = emptyList(),
 )
 
@@ -269,14 +254,6 @@ data class SimilarResult(
 data class ProgressBody(
     val positionMs: Long,
     val completed: Boolean? = null,
-)
-
-@Serializable
-data class MarkerCreateBody(
-    val startMs: Long,
-    val endMs: Long? = null,
-    val title: String = "",
-    val tagId: Long? = null,
 )
 
 @Serializable

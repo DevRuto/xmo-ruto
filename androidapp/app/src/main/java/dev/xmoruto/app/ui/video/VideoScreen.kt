@@ -24,14 +24,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,9 +61,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import dev.xmoruto.app.data.MarkerDto
+import dev.xmoruto.app.XmoApplication
 import dev.xmoruto.app.data.VideoFileDto
 import dev.xmoruto.app.ui.components.Divider
 import dev.xmoruto.app.ui.components.Dot
@@ -78,16 +75,13 @@ import dev.xmoruto.app.ui.components.InfoRow
 import dev.xmoruto.app.ui.components.Kicker
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
-import dev.xmoruto.app.ui.components.PrimaryButton
 import dev.xmoruto.app.ui.components.ScreenHeader
 import dev.xmoruto.app.ui.components.SecondaryButton
 import dev.xmoruto.app.ui.components.SectionHeader
-import dev.xmoruto.app.ui.components.SurfaceMessage
 import dev.xmoruto.app.ui.components.TagPill
 import dev.xmoruto.app.ui.components.VideoCard
 import dev.xmoruto.app.ui.components.XmoCard
 import dev.xmoruto.app.ui.components.XmoChip
-import dev.xmoruto.app.ui.components.XmoTextField
 import dev.xmoruto.app.ui.rememberAppViewModel
 import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.AmberLight
@@ -132,8 +126,6 @@ fun VideoScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playerHandle = remember(videoId) { PlayerHandle() }
-    var addMarkerOpen by remember { mutableStateOf(false) }
-    var markerPosition by remember { mutableLongStateOf(0L) }
 
     Column(modifier = Modifier.fillMaxSize().background(Surface0)) {
         VideoTopBar(
@@ -236,23 +228,6 @@ fun VideoScreen(
                             onToggleFavorite = viewModel::toggleFavorite,
                             onSetRating = viewModel::setRating,
                             onMarkPlayed = viewModel::markPlayed,
-                            onAddMarker = {
-                                markerPosition = playerHandle.currentPositionMs()
-                                addMarkerOpen = true
-                            },
-                        )
-                    }
-
-                    item(key = "markers") {
-                        MarkersSection(
-                            markers = video.markers,
-                            markerBusy = state.markerBusy,
-                            onSeek = { marker -> playerHandle.seekToMs(marker.startMs) },
-                            onDelete = viewModel::deleteMarker,
-                            onAdd = {
-                                markerPosition = playerHandle.currentPositionMs()
-                                addMarkerOpen = true
-                            },
                         )
                     }
 
@@ -295,18 +270,6 @@ fun VideoScreen(
                 }
             }
         }
-    }
-
-    if (addMarkerOpen) {
-        AddMarkerDialog(
-            positionMs = markerPosition,
-            busy = state.markerBusy,
-            onDismiss = { addMarkerOpen = false },
-            onAdd = { title ->
-                viewModel.addMarker(markerPosition, title)
-                addMarkerOpen = false
-            },
-        )
     }
 }
 
@@ -362,7 +325,13 @@ private fun PlayerSurface(
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnCompleted by rememberUpdatedState(onCompleted)
     val currentOnFinalPosition by rememberUpdatedState(onFinalPosition)
-    val player = remember(url) { ExoPlayer.Builder(context).build() }
+    val player = remember(url) {
+        val container = (context.applicationContext as XmoApplication).container
+        val dataSourceFactory = OkHttpDataSource.Factory(container.mediaClient)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+    }
     var errorMessage by remember(url) { mutableStateOf<String?>(null) }
 
     DisposableEffect(url, player) {
@@ -499,7 +468,6 @@ private fun VideoInfoSection(
     onToggleFavorite: () -> Unit,
     onSetRating: (Int) -> Unit,
     onMarkPlayed: () -> Unit,
-    onAddMarker: () -> Unit,
 ) {
     val video = state.video ?: return
     Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 16.dp)) {
@@ -597,12 +565,6 @@ private fun VideoInfoSection(
                 enabled = !state.saving,
                 icon = Icons.Rounded.CheckCircle,
             )
-            SecondaryButton(
-                text = "Add marker",
-                onClick = onAddMarker,
-                enabled = !state.markerBusy,
-                icon = Icons.Rounded.Add,
-            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -635,98 +597,6 @@ private fun VideoInfoSection(
         if (state.actionError != null) {
             Spacer(Modifier.height(10.dp))
             ErrorBanner(message = state.actionError)
-        }
-    }
-}
-
-@Composable
-private fun MarkersSection(
-    markers: List<MarkerDto>,
-    markerBusy: Boolean,
-    onSeek: (MarkerDto) -> Unit,
-    onDelete: (Long) -> Unit,
-    onAdd: () -> Unit,
-) {
-    Column(modifier = Modifier.padding(horizontal = 20.dp).padding(top = 26.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Kicker("Markers")
-            MonoLabel(text = "${markers.size}", color = TextFaint)
-            Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = onAdd,
-                enabled = !markerBusy,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text("+ Add at playhead", color = AmberSoft, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (markers.isEmpty()) {
-            SurfaceMessage(
-                text = "No markers yet. Pause at a moment and drop one at the playhead — it syncs to the webapp.",
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                markers.forEach { marker ->
-                    Surface(
-                        onClick = { onSeek(marker) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Surface1,
-                        border = BorderStroke(1.dp, Line),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Amber.copy(alpha = 0.13f),
-                                border = BorderStroke(1.dp, Amber.copy(alpha = 0.25f)),
-                            ) {
-                                Text(
-                                    text = formatDuration(marker.startMs),
-                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.3.sp),
-                                    color = AmberSoft,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = marker.title.ifBlank { "Marker" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (!marker.tagName.isNullOrBlank()) {
-                                    Text(
-                                        text = "#${marker.tagName}",
-                                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                                        color = TextMuted,
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { onDelete(marker.id) },
-                                enabled = !markerBusy,
-                            ) {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete marker",
-                                    tint = if (markerBusy) TextFaint.copy(alpha = 0.4f) else TextFaint,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -776,48 +646,3 @@ private fun DetailsSection(video: dev.xmoruto.app.data.VideoDetail, primaryFile:
     }
 }
 
-@Composable
-private fun AddMarkerDialog(
-    positionMs: Long,
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
-) {
-    var title by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = Surface1,
-        shape = RoundedCornerShape(18.dp),
-        title = {
-            Text("Add marker", style = MaterialTheme.typography.headlineSmall, color = Ink)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Drop a marker at ${formatDuration(positionMs)}. It appears in the webapp timeline too.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                )
-                XmoTextField(
-                    value = title,
-                    onValueChange = { title = it.take(200) },
-                    label = "Title",
-                    placeholder = "Optional label",
-                    enabled = !busy,
-                )
-            }
-        },
-        confirmButton = {
-            PrimaryButton(
-                text = "Add marker",
-                onClick = { onAdd(title) },
-                loading = busy,
-            )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text("Cancel", color = TextMuted)
-            }
-        },
-    )
-}

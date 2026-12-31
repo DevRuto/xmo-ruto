@@ -57,20 +57,6 @@ class XmoApi(
 
     suspend fun markPlayed(id: Long): VideoDetail = send("POST", "/api/videos/$id/played")
 
-    suspend fun createMarker(
-        videoId: Long,
-        startMs: Long,
-        endMs: Long? = null,
-        title: String = "",
-        tagId: Long? = null,
-    ): MarkerDto = send(
-        "POST",
-        "/api/videos/$videoId/markers",
-        json.encodeToString(MarkerCreateBody(startMs = startMs, endMs = endMs, title = title, tagId = tagId)),
-    )
-
-    suspend fun deleteMarker(id: Long): OkResponse = send("DELETE", "/api/markers/$id")
-
     suspend fun tags(): List<TagDto> = get("/api/tags")
     suspend fun creators(): List<CreatorDto> = get("/api/creators")
     suspend fun collections(): List<CollectionDto> = get("/api/collections")

@@ -45,7 +45,7 @@ app/src/main/java/dev/xmoruto/app/
 │   ├── deck/                   DeckViewModel + DeckScreen (On deck, rows, shelves, scan)
 │   ├── library/                LibraryViewModel + LibraryScreen (search, chips, filter sheet, grid)
 │   ├── collections/            CollectionsViewModel + list/detail screens
-│   ├── video/                  VideoViewModel + VideoScreen (ExoPlayer, actions, markers, details)
+│   ├── video/                  VideoViewModel + VideoScreen (ExoPlayer, actions, details)
 │   └── settings/               SettingsViewModel + SettingsScreen (connection, jobs, switches)
 └── util/Formatters.kt          duration/size/bitrate/date/relative/count formatting
 ```
@@ -85,5 +85,5 @@ Before finishing a change:
 1. `.\gradlew.bat testDebugUnitTest` — pure tests must pass.
 2. `.\gradlew.bat lintDebug` — check for new warnings/errors.
 3. `.\gradlew.bat assembleDebug` — builds the APK.
-4. If the change touches pairing, navigation, playback, or server calls, run the app on an emulator/device against a local webapp (see README) and verify: pair with `http://10.0.2.2:8420`, Deck loads stats, Library search/filter works, a video opens and plays (direct or HLS), progress/star/rating/marker updates appear in the webapp.
+4. If the change touches pairing, navigation, playback, or server calls, run the app on an emulator/device against a local webapp (see README) and verify: pair with `http://10.0.2.2:8420`, Deck loads stats, Library search/filter works, a video opens and plays (direct or HLS), progress/star/rating updates appear in the webapp.
 5. If you change the webapp API shape, update the Android DTOs and `XmoApiTest` fixtures in the same change, and report that both apps need to be deployed together when fields are not backwards-compatible.

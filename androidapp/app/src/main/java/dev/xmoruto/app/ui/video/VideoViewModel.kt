@@ -26,7 +26,6 @@ data class VideoUiState(
     val error: String? = null,
     val actionError: String? = null,
     val saving: Boolean = false,
-    val markerBusy: Boolean = false,
 )
 
 class VideoViewModel(
@@ -226,54 +225,6 @@ class VideoViewModel(
                     updatedAt = updated.updatedAt,
                 ),
             )
-        }
-    }
-
-    fun addMarker(positionMs: Long, title: String) {
-        if (_state.value.markerBusy) return
-        _state.update { it.copy(markerBusy = true, actionError = null) }
-        viewModelScope.launch {
-            try {
-                val marker = api.createMarker(
-                    videoId = videoId,
-                    startMs = positionMs.coerceAtLeast(0),
-                    title = title.trim().take(200),
-                )
-                _state.update { current ->
-                    val video = current.video ?: return@update current
-                    val markers = (video.markers + marker).sortedBy { it.startMs }
-                    current.copy(
-                        video = video.copy(markers = markers, markerCount = markers.size),
-                        markerBusy = false,
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                _state.update { it.copy(markerBusy = false, actionError = errorText(error)) }
-            }
-        }
-    }
-
-    fun deleteMarker(markerId: Long) {
-        if (_state.value.markerBusy) return
-        _state.update { it.copy(markerBusy = true, actionError = null) }
-        viewModelScope.launch {
-            try {
-                api.deleteMarker(markerId)
-                _state.update { current ->
-                    val video = current.video ?: return@update current
-                    val markers = video.markers.filterNot { it.id == markerId }
-                    current.copy(
-                        video = video.copy(markers = markers, markerCount = markers.size),
-                        markerBusy = false,
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                _state.update { it.copy(markerBusy = false, actionError = errorText(error)) }
-            }
         }
     }
 }

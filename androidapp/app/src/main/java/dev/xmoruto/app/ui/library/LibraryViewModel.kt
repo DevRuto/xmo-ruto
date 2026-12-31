@@ -95,7 +95,6 @@ class LibraryViewModel(
     fun setRoot(rootId: Long?) = updateFilter { it.copy(rootId = rootId) }
     fun setWatch(watch: WatchFilter) = updateFilter { it.withWatch(watch) }
     fun setFavoriteOnly(enabled: Boolean) = updateFilter { it.copy(favorite = if (enabled) true else null) }
-    fun setHasMarkers(enabled: Boolean) = updateFilter { it.copy(hasMarkers = if (enabled) true else null) }
     fun setMinRating(rating: Double?) = updateFilter { it.copy(ratingMin = rating) }
 
     fun toggleTag(tagId: Long) = updateFilter { current ->

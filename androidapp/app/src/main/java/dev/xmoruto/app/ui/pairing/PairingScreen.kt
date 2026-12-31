@@ -147,7 +147,7 @@ fun PairingScreen(appViewModel: AppViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Point this app at your xmo-ruto webapp server. It shares the same library, resume positions, tags, markers and collections.",
+                    "Point this app at your xmo-ruto webapp server. It shares the same library, resume positions, tags and collections.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextMuted,
                 )
@@ -222,7 +222,7 @@ fun PairingScreen(appViewModel: AppViewModel) {
                     PairingStep(
                         index = "03",
                         title = "Keep them in sync",
-                        body = "Plays, resume points, stars, ratings and markers update the same SQLite catalog the web UI uses.",
+                        body = "Plays, resume points, stars and ratings update the same SQLite catalog the web UI uses.",
                     )
                 }
                 Spacer(Modifier.height(24.dp))
