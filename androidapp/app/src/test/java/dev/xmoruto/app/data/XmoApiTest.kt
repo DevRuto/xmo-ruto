@@ -1,0 +1,295 @@
+package dev.xmoruto.app.data
+
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.net.InetSocketAddress
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+
+class XmoApiTest {
+    private data class CapturedRequest(
+        val method: String,
+        val path: String,
+        val rawQuery: String?,
+        val body: String,
+    ) {
+        fun queryParam(name: String): String? = rawQuery
+            ?.split("&")
+            ?.mapNotNull { part ->
+                val index = part.indexOf('=')
+                if (index < 0) null else part.substring(0, index) to part.substring(index + 1)
+            }
+            ?.firstOrNull { (key, _) -> key == name }
+            ?.second
+            ?.let { URLDecoder.decode(it, "UTF-8") }
+    }
+
+    private data class StubResponse(val code: Int, val body: String)
+
+    private lateinit var http: HttpServer
+    private lateinit var api: XmoApi
+    private lateinit var baseUrl: String
+    private val responses = ArrayDeque<StubResponse>()
+    private val requests = mutableListOf<CapturedRequest>()
+
+    @Before
+    fun setUp() {
+        http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        http.createContext("/") { exchange ->
+            val requestBody = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+            val captured = CapturedRequest(
+                method = exchange.requestMethod,
+                path = exchange.requestURI.path,
+                rawQuery = exchange.requestURI.rawQuery,
+                body = requestBody,
+            )
+            val response = synchronized(responses) {
+                requests += captured
+                responses.removeFirst()
+            }
+            val bytes = response.body.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+            exchange.sendResponseHeaders(response.code, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        http.start()
+        baseUrl = "http://127.0.0.1:${http.address.port}"
+        api = XmoApi(
+            OkHttpClient.Builder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(2, TimeUnit.SECONDS)
+                .build(),
+        ) { baseUrl }
+    }
+
+    @After
+    fun tearDown() {
+        http.stop(0)
+    }
+
+    private fun enqueue(code: Int, body: String) {
+        synchronized(responses) { responses.addLast(StubResponse(code, body)) }
+    }
+
+    private fun takeRequest(): CapturedRequest = synchronized(requests) { requests.removeAt(0) }
+
+    @Test
+    fun parsesHealthAndActiveJob() = runBlocking {
+        enqueue(
+            200,
+            """
+            {
+              "ok": true,
+              "version": "0.4.0",
+              "dbVersion": 7,
+              "ffmpeg": { "available": true, "version": "7.1" },
+              "ffprobe": { "available": true },
+              "activeJob": {
+                "id": 12, "type": "scan", "status": "running", "progress": 0.42,
+                "message": "Indexing /videos", "error": null, "paramsJson": "{}",
+                "createdAt": "2026-12-31T06:00:00.000Z"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val health = api.health()
+
+        assertTrue(health.ok)
+        assertEquals("0.4.0", health.version)
+        assertEquals(7, health.dbVersion)
+        assertTrue(health.ffmpeg.available)
+        assertEquals("scan", health.activeJob?.type)
+        assertTrue(health.activeJob?.isActive == true)
+        assertEquals("/api/health", takeRequest().path)
+    }
+
+    @Test
+    fun videosSendsSharedFilterParametersAndDecodesList() = runBlocking {
+        enqueue(
+            200,
+            """
+            {
+              "videos": [
+                {
+                  "id": 4, "title": "Late night replay",
+                  "recordedAt": "2026-12-30T22:15:00.000Z",
+                  "favorite": true, "durationMs": 93000, "width": 1920, "height": 1080,
+                  "resumeMs": 31000, "playCount": 2, "thumbKey": "v4",
+                  "fileStatus": "present", "markerCount": 1,
+                  "tags": [{ "id": 2, "name": "ambient", "color": "#63e6be" }],
+                  "unknownFutureField": "ignored"
+                }
+              ],
+              "total": 1, "limit": 24, "offset": 24
+            }
+            """.trimIndent(),
+        )
+
+        val result = api.videos(
+            VideoFilter(
+                q = "late night & rain",
+                tagsAny = listOf(2, 3),
+                favorite = true,
+                inProgress = false,
+                sort = SortField.LAST_PLAYED,
+                limit = 24,
+                offset = 24,
+            ),
+        )
+
+        val request = takeRequest()
+        assertEquals("/api/videos", request.path)
+        assertEquals("late night & rain", request.queryParam("q"))
+        assertEquals("2,3", request.queryParam("tagsAny"))
+        assertEquals("true", request.queryParam("favorite"))
+        assertEquals("false", request.queryParam("inProgress"))
+        assertEquals("lastPlayed", request.queryParam("sort"))
+        assertEquals("24", request.queryParam("limit"))
+        assertEquals("24", request.queryParam("offset"))
+
+        assertEquals(1, result.total)
+        assertEquals(24, result.offset)
+        assertEquals("Late night replay", result.videos.single().title)
+        assertTrue(result.videos.single().favorite)
+        assertEquals(31_000L, result.videos.single().resumeMs)
+        assertEquals("ambient", result.videos.single().tags.single().name)
+        assertEquals("#63e6be", result.videos.single().tags.single().color)
+    }
+
+    @Test
+    fun updateVideoSendsOnlyProvidedFields() = runBlocking {
+        enqueue(
+            200,
+            """{"id":4,"title":"Late night replay","favorite":true,"markers":[],"files":[],"collectionIds":[]}""",
+        )
+
+        val updated = api.updateVideo(4, VideoPatch(favorite = true, rating = 5))
+
+        val request = takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/videos/4", request.path)
+        assertEquals("""{"rating":5,"favorite":true}""", request.body)
+        assertFalse(request.body.contains("title"))
+        assertTrue(updated.favorite)
+    }
+
+    @Test
+    fun progressOmitsNullCompletedAndIncludesTrue() = runBlocking {
+        enqueue(200, """{"id":4,"title":"A","resumeMs":1200}""")
+        enqueue(200, """{"id":4,"title":"A","resumeMs":0}""")
+
+        api.progress(4, 1200)
+        api.progress(4, 99_000, completed = true)
+
+        assertEquals("""{"positionMs":1200}""", takeRequest().body)
+        assertEquals("""{"positionMs":99000,"completed":true}""", takeRequest().body)
+    }
+
+    @Test
+    fun scanWithNoRootSendsEmptyObject() = runBlocking {
+        enqueue(
+            202,
+            """{"id":1,"type":"scan","status":"queued","progress":0,"message":""}""",
+        )
+
+        val job = api.scan()
+
+        val request = takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/library/scan", request.path)
+        assertEquals("{}", request.body)
+        assertEquals("scan", job.type)
+        assertTrue(job.isActive)
+    }
+
+    @Test
+    fun decodesPlaybackMarkersAndCollections() = runBlocking {
+        enqueue(
+            200,
+            """{"strategy":"hls","url":"/api/media/videos/4/hls/index.m3u8","fileId":9,"transcoded":true}""",
+        )
+        enqueue(
+            200,
+            """{"id":8,"videoId":4,"startMs":12000,"endMs":null,"title":"Highlight","tagId":2,"tagName":"ambient"}""",
+        )
+        enqueue(
+            200,
+            """{"id":3,"name":"Late night","description":"After hours","videoCount":2,"videos":[]}""",
+        )
+
+        val playback = api.playback(4)
+        val marker = api.createMarker(4, 12_000, title = "Highlight")
+        val collection = api.collection(3)
+
+        assertEquals("hls", playback.strategy)
+        assertEquals("/api/media/videos/4/hls/index.m3u8", playback.url)
+        assertEquals(9L, playback.fileId)
+        assertEquals("Highlight", marker.title)
+        assertEquals("ambient", marker.tagName)
+        assertEquals("Late night", collection.name)
+
+        assertEquals("/api/videos/4/playback", takeRequest().path)
+        val markerRequest = takeRequest()
+        assertEquals("/api/videos/4/markers", markerRequest.path)
+        assertEquals("""{"startMs":12000,"title":"Highlight"}""", markerRequest.body)
+        assertEquals("/api/collections/3", takeRequest().path)
+    }
+
+    @Test
+    fun surfacesServerErrorMessages() = runBlocking {
+        enqueue(404, """{"error":"Video not found"}""")
+
+        try {
+            api.video(99)
+            fail("Expected ApiException")
+        } catch (error: ApiException) {
+            assertEquals(404, error.status)
+            assertEquals("Video not found", error.message)
+        }
+    }
+
+    @Test
+    fun reportsNonJsonServerAsUnexpectedResponse() = runBlocking {
+        enqueue(200, "<html>not xmo-ruto</html>")
+
+        try {
+            api.health()
+            fail("Expected ApiException")
+        } catch (error: ApiException) {
+            assertEquals(0, error.status)
+            assertTrue(error.message.contains("unexpected response"))
+        }
+    }
+
+    @Test
+    fun reportsUnreachableServerAsStatusZero() = runBlocking {
+        val deadPort = java.net.ServerSocket(0).use { it.localPort }
+        val deadApi = XmoApi(
+            OkHttpClient.Builder().connectTimeout(500, TimeUnit.MILLISECONDS).build(),
+        ) { "http://127.0.0.1:$deadPort" }
+
+        try {
+            deadApi.health()
+            fail("Expected ApiException")
+        } catch (error: ApiException) {
+            assertEquals(0, error.status)
+            assertTrue(error.message.contains("Can't reach xmo-ruto"))
+        }
+    }
+
+    @Test
+    fun resolvesPlaybackUrlAgainstPairedServer() {
+        val playback = PlaybackInfo(strategy = "hls", url = "/api/media/videos/4/hls/index.m3u8", fileId = 9)
+        val absolute = api.absoluteUrl(playback.url)
+        assertEquals("$baseUrl/api/media/videos/4/hls/index.m3u8", absolute)
+    }
+}

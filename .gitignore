@@ -13,3 +13,8 @@ playwright-report/
 screenshots/
 coverage/
 .vite/
+
+# The Android app has a source package named "data"; keep it tracked even
+# though runtime data/ directories are ignored everywhere else.
+!/androidapp/app/src/main/java/dev/xmoruto/app/data/
+!/androidapp/app/src/test/java/dev/xmoruto/app/data/

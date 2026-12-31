@@ -1,0 +1,89 @@
+# AGENTS.md — androidapp
+
+Native Android companion for the xmo-ruto webapp. Kotlin + Jetpack Compose (Material 3) client for the webapp's REST API. Keep this app self-contained: do not import from `webapp/` or write into its `data/` or `videos/`; contract changes are mirrored by copying types and updating tests here.
+
+## Commands
+
+Run from `androidapp/`. Gradle needs a JDK 17+ and the Android SDK (Platform 36, Build-Tools 36). On Windows, if `JAVA_HOME` is unset:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+```
+
+| Task | Command |
+| --- | --- |
+| Unit tests (JVM) | `.\gradlew.bat testDebugUnitTest` |
+| Kotlin compile | `.\gradlew.bat compileDebugKotlin` |
+| Debug APK | `.\gradlew.bat assembleDebug` |
+| Install on emulator/device | `.\gradlew.bat installDebug` |
+| Android lint | `.\gradlew.bat lintDebug` |
+
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The Gradle wrapper is Gradle 9.9.4; AGP 9.5.3 uses built-in Kotlin 2.2.10 (do not add `org.jetbrains.kotlin.android`). Compose compiler and serialization plugin versions are pinned to the Kotlin version in `gradle/libs.versions.toml`.
+
+## Layout
+
+```
+app/src/main/java/dev/xmoruto/app/
+├── MainActivity.kt             edge-to-edge host; routes between Splash, Pairing and AppRoot
+├── AppViewModel.kt             app-wide pairing + persisted preferences (DataStore)
+├── XmoApplication.kt           creates AppContainer; configures Coil's OkHttp image loader
+├── data/
+│   ├── Models.kt               @Serializable DTOs mirroring webapp/packages/shared types
+│   ├── VideoFilter.kt          filter -> query params and saved-filter JSON parsing
+│   ├── UrlUtils.kt             base URL normalization, relative URL resolution, thumbnails
+│   ├── XmoApi.kt               OkHttp + kotlinx.serialization API client and ApiException
+│   ├── SettingsStore.kt        DataStore prefs: server URL, blur previews, mute playback
+│   ├── AppContainer.kt         singletons: settings, api, image client, appScope
+│   └── ApiUtils.kt             apiOrDefault helper
+├── ui/
+│   ├── AppRoot.kt              Scaffold + bottom bar + NavHost (deck/library/collection/video/settings)
+│   ├── ViewModelSupport.kt     rememberAppViewModel (ViewModel keys include baseUrl)
+│   ├── theme/Theme.kt          colours, typography, fonts, Material theme
+│   ├── components/             Shared.kt (cards, buttons, chips, fields, states) + VideoCard.kt
+│   ├── pairing/                PairingScreen + reusable PairServerDialog
+│   ├── deck/                   DeckViewModel + DeckScreen (On deck, rows, shelves, scan)
+│   ├── library/                LibraryViewModel + LibraryScreen (search, chips, filter sheet, grid)
+│   ├── collections/            CollectionsViewModel + list/detail screens
+│   ├── video/                  VideoViewModel + VideoScreen (ExoPlayer, actions, markers, details)
+│   └── settings/               SettingsViewModel + SettingsScreen (connection, jobs, switches)
+└── util/Formatters.kt          duration/size/bitrate/date/relative/count formatting
+```
+
+Tests live in `app/src/test/java/dev/xmoruto/app/` (`data/`, `util/`). `XmoApiTest` runs the client against a JDK `HttpServer` stub, so it needs no emulator or network.
+
+## Conventions
+
+- **Package** is `dev.xmoruto.app`. App name is `xmo-ruto`.
+- **SDK levels** are `minSdk 26`, `compileSdk 36`, `targetSdk 36` (Android 8.0+). Java/Kotlin target is 17.
+- **Dependencies** stay in the version catalog (`gradle/libs.versions.toml`). Use Compose Material 3, icons-extended only where needed, OkHttp 5, kotlinx.serialization, Coil 3 with the OkHttp fetcher, DataStore Preferences and Media3 (ExoPlayer + HLS). Avoid adding Retrofit/Moshi/Hilt; the app deliberately uses a small hand-written client and manual ViewModel factories.
+- **Replay-deck theme:** colours and fonts come from `ui/theme/Theme.kt` (graphite surfaces, amber primary, mint success, Bricolage Grotesque display, JetBrains Mono labels). Use the shared components in `ui/components/Shared.kt` (`XmoCard`, `XmoChip`, `PrimaryButton`, `SecondaryButton`, `ErrorBanner`, `EmptyState`, `SectionLabel`, `Kicker`, `MonoLabel`, `XmoTextField`, …) instead of ad-hoc Material widgets.
+- **ViewModel creation:** use `rememberAppViewModel("name:$baseUrl") { ... }` so switching servers creates fresh state. `baseUrl` is part of every key. ViewModels own screen state via `StateFlow`, and screens collect with `collectAsStateWithLifecycle`.
+- **Loading lifecycle:** ViewModels load in `init`; screens call `LifecycleEventEffect(Lifecycle.Event.ON_RESUME)` to refresh when returning from a detail screen or another tab. Refresh functions guard against overlapping initial loads (`refreshing`/`loading`). Keep those guards when adding refresh paths.
+- **No `android.util.Log` in data layer:** `XmoApi`, filters and URL helpers are plain JVM-testable Kotlin. Keep UI/Android-only calls out of them.
+- **Formatting** belongs in `util/Formatters.kt` (wall-clock timestamps are formatted in UTC, like the webapp, so filename-derived dates never shift). Keep helpers pure for tests.
+- **Strings** are inline English, matching the rest of the workspace; there is no localization resource layer beyond `app_name`.
+
+## API contract and cautions
+
+- **DTO parity:** copy field names exactly from `webapp/packages/shared/src/types.ts`; unknown/extra JSON fields are ignored (`ignoreUnknownKeys = true`) and missing fields have defaults. IDs are `Long`. When the webapp adds a field used by the app, update `Models.kt`, add a decode fixture in `XmoApiTest`, and run tests.
+- **JSON config:** `XmoJson` uses `explicitNulls = false` and `encodeDefaults = false`. Request data classes therefore omit null/default fields, which the server's zod schemas expect. For partial PATCHes such as favourite/rating, use `VideoPatch.toJson()` (a `buildJsonObject`) so only set fields are sent; do not send an object full of nulls. For `completed = null` progress saves, `completed` is omitted; `completed = true` is sent on completion.
+- **Filter params:** `VideoFilter.queryParams()` must stay in sync with `webapp/packages/shared/src/filter.ts` (same names, comma-separated id lists, booleans as `true`/`false`, `limit` always present, `offset` only when > 0). `VideoFilter.fromSavedFilter` parses the webapp's saved `filterJson` search object. `VideoFilterTest` covers both.
+- **Progress/played semantics:** `POST /api/videos/:id/progress` saves the resume position and resets it to 0 when `completed: true`. `POST /api/videos/:id/played` increments `play_count`; it must be called once when playback first starts (`VideoViewModel.onPlaybackStarted`) and by the manual "Mark played" button. Do not call `/played` from periodic progress saves.
+- **Playback URLs:** `GET /api/videos/:id/playback` returns a server-relative `url` and a `strategy` (`direct` or HLS). Resolve it with `api.absoluteUrl(...)` before handing it to ExoPlayer. Media3's HLS module is included specifically because the webapp remuxes Matroska to HLS. Do not hardcode file paths.
+- **Cleartext HTTP:** `usesCleartextTraffic="true"` and `res/xml/network_security_config.xml` intentionally allow HTTP to LAN addresses like `http://192.168.1.20:8420`. Do not "fix" this by blocking cleartext without updating pairing docs/tests; the webapp has no TLS or auth by default.
+- **No authentication:** pairing only verifies `/api/health`. Do not invent tokens or headers; if the webapp gains auth, add it across `XmoApi`, pairing, and tests together.
+- **Images:** thumbnails are built with `thumbnailUrl(baseUrl, video)`; Coil 3 uses `coil-network-okhttp` and the container's `imageClient`. HLS and direct streaming are handled by ExoPlayer directly, not by Coil.
+- **Edge-to-edge:** `MainActivity` calls `enableEdgeToEdge` with dark system bars and `AppRoot`'s `Scaffold` supplies insets through `innerPadding`. Do not add hard-coded status-bar padding; pairing uses `systemBarsPadding()` + `imePadding()`.
+- **Fonts:** `res/font/bricolage_grotesque.ttf` and `jetbrains_mono.ttf` are variable fonts; `Theme.kt` declares weights via `FontVariation.Settings` (requires the file-level `ExperimentalTextApi` opt-in). Keep license texts in `licenses/` if the font files are updated.
+- **Generated/runtime files:** do not commit `local.properties`, `build/`, `app/build/`, `.gradle/`, `.kotlin/`, or `screenshots/` (all covered by `androidapp/.gitignore` or the root `.gitignore`).
+
+## Testing checklist
+
+Before finishing a change:
+
+1. `.\gradlew.bat testDebugUnitTest` — pure tests must pass.
+2. `.\gradlew.bat lintDebug` — check for new warnings/errors.
+3. `.\gradlew.bat assembleDebug` — builds the APK.
+4. If the change touches pairing, navigation, playback, or server calls, run the app on an emulator/device against a local webapp (see README) and verify: pair with `http://10.0.2.2:8420`, Deck loads stats, Library search/filter works, a video opens and plays (direct or HLS), progress/star/rating/marker updates appear in the webapp.
+5. If you change the webapp API shape, update the Android DTOs and `XmoApiTest` fixtures in the same change, and report that both apps need to be deployed together when fields are not backwards-compatible.

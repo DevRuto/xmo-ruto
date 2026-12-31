@@ -1,0 +1,162 @@
+package dev.xmoruto.app.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+class ApiException(
+    val status: Int,
+    override val message: String,
+    val detail: String? = null,
+) : Exception(message)
+
+val XmoJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    isLenient = true
+    explicitNulls = false
+}
+
+private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+class XmoApi(
+    private val client: OkHttpClient,
+    private val baseUrlProvider: () -> String?,
+) {
+    fun withBaseUrl(baseUrl: String): XmoApi = XmoApi(client) { baseUrl }
+
+    fun absoluteUrl(pathOrUrl: String): String? = baseUrlProvider()?.let { resolveUrl(it, pathOrUrl) }
+
+    suspend fun health(): HealthDto = get("/api/health")
+    suspend fun stats(): StatsDto = get("/api/stats")
+    suspend fun settings(): SettingsDto = get("/api/settings")
+
+    suspend fun videos(filter: VideoFilter): VideoListResult =
+        get("/api/videos", filter.queryParams())
+
+    suspend fun video(id: Long): VideoDetail = get("/api/videos/$id")
+    suspend fun playback(id: Long): PlaybackInfo = get("/api/videos/$id/playback")
+    suspend fun similar(id: Long): List<VideoSummary> = get<SimilarResult>("/api/videos/$id/similar").items
+
+    suspend fun updateVideo(id: Long, patch: VideoPatch): VideoDetail =
+        send("PATCH", "/api/videos/$id", patch.toJson().toString())
+
+    suspend fun progress(id: Long, positionMs: Long, completed: Boolean? = null): VideoDetail =
+        send("POST", "/api/videos/$id/progress", json.encodeToString(ProgressBody(positionMs, completed)))
+
+    suspend fun markPlayed(id: Long): VideoDetail = send("POST", "/api/videos/$id/played")
+
+    suspend fun createMarker(
+        videoId: Long,
+        startMs: Long,
+        endMs: Long? = null,
+        title: String = "",
+        tagId: Long? = null,
+    ): MarkerDto = send(
+        "POST",
+        "/api/videos/$videoId/markers",
+        json.encodeToString(MarkerCreateBody(startMs = startMs, endMs = endMs, title = title, tagId = tagId)),
+    )
+
+    suspend fun deleteMarker(id: Long): OkResponse = send("DELETE", "/api/markers/$id")
+
+    suspend fun tags(): List<TagDto> = get("/api/tags")
+    suspend fun creators(): List<CreatorDto> = get("/api/creators")
+    suspend fun collections(): List<CollectionDto> = get("/api/collections")
+    suspend fun collection(id: Long): CollectionDetail = get("/api/collections/$id")
+
+    suspend fun createCollection(name: String, description: String = ""): CollectionDto =
+        send("POST", "/api/collections", json.encodeToString(CollectionCreateBody(name, description)))
+
+    suspend fun deleteCollection(id: Long): OkResponse = send("DELETE", "/api/collections/$id")
+
+    suspend fun removeCollectionVideo(collectionId: Long, videoId: Long): OkResponse =
+        send("DELETE", "/api/collections/$collectionId/videos/$videoId")
+
+    suspend fun savedFilters(): List<SavedFilterDto> = get("/api/saved-filters")
+    suspend fun roots(): List<LibraryRootDto> = get("/api/library/roots")
+
+    suspend fun scan(rootId: Long? = null): JobDto =
+        send("POST", "/api/library/scan", json.encodeToString(ScanBody(rootId)))
+
+    suspend fun maintenance(task: String): JobDto =
+        send("POST", "/api/library/maintenance", json.encodeToString(MaintenanceBody(task)))
+
+    suspend fun jobs(limit: Int = 20): List<JobDto> = get("/api/jobs", listOf("limit" to limit.toString()))
+    suspend fun cancelJob(id: Long): JobDto = send("POST", "/api/jobs/$id/cancel")
+
+    private suspend inline fun <reified T> get(
+        path: String,
+        query: List<Pair<String, String>> = emptyList(),
+    ): T = execute("GET", path, query, null)
+
+    private suspend inline fun <reified T> send(
+        method: String,
+        path: String,
+        body: String? = null,
+    ): T = execute(method, path, emptyList(), body)
+
+    private suspend inline fun <reified T> execute(
+        method: String,
+        path: String,
+        query: List<Pair<String, String>>,
+        body: String?,
+    ): T = withContext(Dispatchers.IO) {
+        val base = baseUrlProvider()
+            ?: throw ApiException(0, "Pair this app with an xmo-ruto server first.")
+        val url = buildApiUrl(base, path, query)
+        val builder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+        val requestBody = body?.toRequestBody(JSON_MEDIA)
+        builder.method(method, requestBody)
+        val response = try {
+            client.newCall(builder.build()).execute()
+        } catch (e: IOException) {
+            throw ApiException(
+                0,
+                "Can't reach xmo-ruto. Check the server address and that both devices are on the same network.",
+                e.message,
+            )
+        }
+        response.use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                throw ApiException(res.code, parseErrorMessage(text, res.code), text.takeIf { it.isNotBlank() })
+            }
+            try {
+                json.decodeFromString<T>(text)
+            } catch (e: SerializationException) {
+                throw ApiException(0, "The server sent an unexpected response. Is this an xmo-ruto server?", e.message)
+            }
+        }
+    }
+
+    private fun parseErrorMessage(text: String, code: Int): String {
+        val message = runCatching {
+            json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        if (!message.isNullOrBlank()) return message
+        return when (code) {
+            400 -> "The server rejected the request."
+            404 -> "Not found on the server."
+            in 500..599 -> "The xmo-ruto server hit an error ($code)."
+            else -> "Request failed ($code)."
+        }
+    }
+
+    private companion object {
+        val json: Json = XmoJson
+    }
+}
