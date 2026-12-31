@@ -19,6 +19,26 @@ export interface HandlerDeps {
   bus: EventBus;
 }
 
+const PROBE_CONCURRENCY = 2;
+const PREVIEW_CONCURRENCY = 5;
+
+async function runPool<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const size = Math.max(1, Math.min(concurrency, items.length));
+  let next = 0;
+  const run = async () => {
+    while (true) {
+      const idx = next++;
+      if (idx >= items.length) return;
+      await worker(items[idx]!);
+    }
+  };
+  await Promise.all(Array.from({ length: size }, run));
+}
+
 export function registerJobHandlers(deps: HandlerDeps): void {
   const { db, config, env, log, jobs, bus } = deps;
 
@@ -75,11 +95,11 @@ export function registerJobHandlers(deps: HandlerDeps): void {
         );
       }
     };
-    const probeWorkers = Math.max(1, Math.min(4, targets.length));
+    const probeWorkers = Math.max(1, Math.min(PROBE_CONCURRENCY, targets.length));
     await Promise.all(Array.from({ length: probeWorkers }, () => probeWorker()));
 
     let done = 0;
-    for (const videoId of videoIds) {
+    await runPool(videoIds, PREVIEW_CONCURRENCY, async (videoId) => {
       ctx.throwIfAborted();
       await ensureVideoThumb(db, config, env, videoId, ctx.signal);
       done++;
@@ -87,9 +107,9 @@ export function registerJobHandlers(deps: HandlerDeps): void {
         videoIds.length ? 0.15 + 0.2 * (done / videoIds.length) : 0.35,
         `Generating thumbnails ${done}/${videoIds.length}`,
       );
-    }
+    });
     done = 0;
-    for (const videoId of videoIds) {
+    await runPool(videoIds, PREVIEW_CONCURRENCY, async (videoId) => {
       ctx.throwIfAborted();
       await ensureVideoSprite(db, config, env, videoId, ctx.signal);
       done++;
@@ -97,7 +117,7 @@ export function registerJobHandlers(deps: HandlerDeps): void {
         videoIds.length ? 0.35 + 0.65 * (done / videoIds.length) : 1,
         `Generating scrub previews ${done}/${videoIds.length}`,
       );
-    }
+    });
     ctx.progress(1, `Imported ${videoIds.length} video${videoIds.length === 1 ? "" : "s"}`);
     bus.publish({ type: "library" });
   });
@@ -113,13 +133,13 @@ export function registerJobHandlers(deps: HandlerDeps): void {
       .all() as { id: number }[];
     let done = 0;
     let ok = 0;
-    for (const row of rows) {
+    await runPool(rows, PREVIEW_CONCURRENCY, async (row) => {
       ctx.throwIfAborted();
       const success = await ensureVideoThumb(db, config, env, row.id, ctx.signal, { force: true });
       if (success) ok++;
       done++;
       ctx.progress(rows.length ? done / rows.length : 1, `Thumbnails ${done}/${rows.length}`);
-    }
+    });
     ctx.progress(1, `Generated ${ok}/${rows.length} thumbnails`);
     bus.publish({ type: "library" });
   });
@@ -135,13 +155,13 @@ export function registerJobHandlers(deps: HandlerDeps): void {
       .all() as { id: number }[];
     let done = 0;
     let ok = 0;
-    for (const row of rows) {
+    await runPool(rows, PREVIEW_CONCURRENCY, async (row) => {
       ctx.throwIfAborted();
       const success = await ensureVideoSprite(db, config, env, row.id, ctx.signal, { force: true });
       if (success) ok++;
       done++;
       ctx.progress(rows.length ? done / rows.length : 1, `Scrub previews ${done}/${rows.length}`);
-    }
+    });
     ctx.progress(1, `Generated ${ok}/${rows.length} scrub previews`);
     bus.publish({ type: "library" });
   });
