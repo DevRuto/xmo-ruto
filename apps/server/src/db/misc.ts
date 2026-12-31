@@ -1,5 +1,5 @@
-import type { JobDto, JobStatus, LibraryRootDto, SettingsDto } from "@xmo/shared";
 import path from "node:path";
+import type { JobDto, JobStatus, LibraryRootDto, SettingsDto } from "@xmo/shared";
 import { isPathInside, normalizeRootPath, samePath } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
 
@@ -61,8 +61,13 @@ function rowToRoot(row: any): LibraryRootDto {
 }
 
 export function listRoots(db: Db): LibraryRootDto[] {
-  const rows = db.prepare("SELECT * FROM library_roots ORDER BY name COLLATE NOCASE, id").all() as any[];
-  const files = db.prepare("SELECT path, status FROM files").all() as { path: string; status: string }[];
+  const rows = db
+    .prepare("SELECT * FROM library_roots ORDER BY name COLLATE NOCASE, id")
+    .all() as any[];
+  const files = db.prepare("SELECT path, status FROM files").all() as {
+    path: string;
+    status: string;
+  }[];
   return rows.map((row) => {
     const root = rowToRoot(row);
     let fileCount = 0;
@@ -105,7 +110,8 @@ export function updateRoot(
 ): LibraryRootDto | null {
   const current = getRoot(db, id);
   if (!current) return null;
-  const name = patch.name !== undefined ? patch.name.trim().slice(0, 120) || current.name : current.name;
+  const name =
+    patch.name !== undefined ? patch.name.trim().slice(0, 120) || current.name : current.name;
   const scanEnabled = patch.scanEnabled !== undefined ? patch.scanEnabled : current.scanEnabled;
   db.prepare("UPDATE library_roots SET name = ?, scan_enabled = ? WHERE id = ?").run(
     name,
@@ -222,7 +228,7 @@ export function markInterruptedJobs(db: Db): void {
 }
 
 export function pruneOldJobs(db: Db, keep = 200): void {
-  db.prepare(
-    "DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)",
-  ).run(keep);
+  db.prepare("DELETE FROM jobs WHERE id NOT IN (SELECT id FROM jobs ORDER BY id DESC LIMIT ?)").run(
+    keep,
+  );
 }

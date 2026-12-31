@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_PORT } from "@xmo/shared";
 
@@ -15,11 +16,32 @@ export interface MediaEnv {
   ffprobePath: string;
 }
 
+/** Walks up from the working directory to the workspace root (package.json with `workspaces`). */
+function findProjectRoot(start: string): string {
+  let dir = path.resolve(start);
+  for (let depth = 0; depth < 10; depth++) {
+    const pkgPath = path.join(dir, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+        if (Array.isArray(pkg.workspaces)) return dir;
+      } catch {
+        // ignore malformed package.json and keep walking
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(start);
+}
+
 export function loadConfig(
   env: Record<string, string | undefined> = process.env,
   cwd: string = process.cwd(),
 ): AppConfig {
-  const dataDir = path.resolve(cwd, env.XMO_DATA_DIR || "data");
+  const projectRoot = findProjectRoot(cwd);
+  const dataDir = path.resolve(cwd, env.XMO_DATA_DIR || path.join(projectRoot, "data"));
   const rawPort = Number(env.XMO_PORT || DEFAULT_PORT);
   return {
     dataDir,
@@ -27,7 +49,7 @@ export function loadConfig(
     host: env.XMO_HOST || "127.0.0.1",
     ffmpegPath: env.XMO_FFMPEG_PATH || "ffmpeg",
     ffprobePath: env.XMO_FFPROBE_PATH || "ffprobe",
-    webDir: path.resolve(cwd, env.XMO_WEB_DIR || "apps/web/dist"),
+    webDir: path.resolve(cwd, env.XMO_WEB_DIR || path.join(projectRoot, "apps", "web", "dist")),
   };
 }
 

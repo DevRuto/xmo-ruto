@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@theme {
+  --color-surface-0: #0a0b0e;
+  --color-surface-1: #111319;
+  --color-surface-2: #171a22;
+  --color-surface-3: #1f2430;
+  --color-line: #262c39;
+  --color-line-soft: #1c212b;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-surface-0 text-zinc-200 antialiased;
+    font-family:
+      ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+      sans-serif;
+    overflow: hidden;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2d3444 transparent;
+  }
+
+  ::selection {
+    background: rgb(129 140 248 / 0.35);
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .btn-primary {
+    @apply bg-indigo-500 text-white hover:bg-indigo-400;
+  }
+
+  .btn-secondary {
+    @apply border border-line bg-surface-3 text-zinc-100 hover:border-zinc-600 hover:bg-zinc-700/70;
+  }
+
+  .btn-outline {
+    @apply border border-line bg-transparent text-zinc-300 hover:border-zinc-600 hover:bg-surface-3 hover:text-white;
+  }
+
+  .btn-ghost {
+    @apply text-zinc-300 hover:bg-surface-3 hover:text-white;
+  }
+
+  .btn-danger {
+    @apply bg-red-600 text-white hover:bg-red-500;
+  }
+
+  .btn-sm {
+    @apply h-8 px-2.5 text-[13px];
+  }
+
+  .btn-md {
+    @apply h-9 px-3.5;
+  }
+
+  .btn-icon {
+    @apply h-9 w-9 p-0;
+  }
+
+  .btn-icon-sm {
+    @apply h-8 w-8 p-0;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-50;
+  }
+
+  .input-sm {
+    @apply h-8 px-2.5 py-1 text-[13px];
+  }
+
+  select.input {
+    @apply pr-8;
+  }
+
+  .card {
+    @apply rounded-xl border border-line bg-surface-1;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-500;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-line bg-surface-3 px-1.5 py-0.5 text-xs text-zinc-200;
+  }
+
+  .row-hover {
+    @apply transition-colors hover:bg-surface-2/70;
+  }
+
+  .table-head {
+    @apply border-b border-line text-left text-[11px] font-semibold uppercase tracking-wider text-zinc-500;
+  }
+
+  .table-head th {
+    @apply px-3 py-2 font-semibold;
+  }
+}
+
+input[type="range"] {
+  accent-color: #818cf8;
+}
+
+input[type="checkbox"] {
+  accent-color: #818cf8;
+}

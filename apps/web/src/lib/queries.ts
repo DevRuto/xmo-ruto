@@ -1,0 +1,103 @@
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { filterKey, type VideoFilter } from "@xmo/shared";
+import { useCallback } from "react";
+import { api } from "./api";
+
+export function useVideos(filter: VideoFilter) {
+  return useInfiniteQuery({
+    queryKey: ["videos", filterKey(filter)],
+    queryFn: ({ pageParam }) => api.videos({ ...filter, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last) =>
+      last.offset + last.videos.length < last.total ? last.offset + last.videos.length : undefined,
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useVideo(id: number) {
+  return useQuery({
+    queryKey: ["video", id],
+    queryFn: () => api.video(id),
+    enabled: Number.isInteger(id) && id > 0,
+    retry: false,
+  });
+}
+
+export function useSimilar(id: number) {
+  return useQuery({
+    queryKey: ["similar", id],
+    queryFn: () => api.similar(id),
+    enabled: Number.isInteger(id) && id > 0,
+  });
+}
+
+export function usePlayback(id: number) {
+  return useQuery({
+    queryKey: ["playback", id],
+    queryFn: () => api.playback(id),
+    enabled: Number.isInteger(id) && id > 0,
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export function useTags() {
+  return useQuery({ queryKey: ["tags"], queryFn: api.tags });
+}
+
+export function useCreators() {
+  return useQuery({ queryKey: ["creators"], queryFn: api.creators });
+}
+
+export function useCollections() {
+  return useQuery({ queryKey: ["collections"], queryFn: api.collections });
+}
+
+export function useCollection(id: number) {
+  return useQuery({
+    queryKey: ["collection", id],
+    queryFn: () => api.collection(id),
+    enabled: Number.isInteger(id) && id > 0,
+    retry: false,
+  });
+}
+
+export function useSavedFilters() {
+  return useQuery({ queryKey: ["savedFilters"], queryFn: api.savedFilters });
+}
+
+export function useRoots() {
+  return useQuery({ queryKey: ["roots"], queryFn: api.roots });
+}
+
+export function useHealth() {
+  return useQuery({ queryKey: ["health"], queryFn: api.health });
+}
+
+export function useJobs(limit = 20) {
+  return useQuery({ queryKey: ["jobs", limit], queryFn: () => api.jobs(limit) });
+}
+
+export function useSettings() {
+  return useQuery({ queryKey: ["settings"], queryFn: api.settings });
+}
+
+export function useInvalidateLibrary() {
+  const qc = useQueryClient();
+  return useCallback(() => {
+    void qc.invalidateQueries({
+      predicate: (query) =>
+        [
+          "videos",
+          "video",
+          "tags",
+          "creators",
+          "collections",
+          "collection",
+          "savedFilters",
+          "similar",
+          "jobs",
+        ].includes(String(query.queryKey[0])),
+    });
+  }, [qc]);
+}

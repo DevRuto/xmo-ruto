@@ -4,6 +4,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import {
+  addVideoProgress,
   bulkUpdateVideos,
   createMarker,
   deleteMarker,
@@ -11,11 +12,13 @@ import {
   getVideoDetail,
   getVideoSummary,
   listVideos,
+  markVideoPlayed,
+  setVideoCreators,
+  setVideoTags,
   similarVideos,
   updateMarker,
   updateVideo,
 } from "../db/videos";
-import { addVideoProgress, markVideoPlayed, setVideoCreators, setVideoTags } from "../db/videos";
 import { buildPlaybackInfo } from "../media/hls";
 import { badRequest, httpError, idParam, isForeignKeyError, jsonBody, notFound } from "./helpers";
 
@@ -40,20 +43,40 @@ const bulkSchema = z.object({
 });
 
 const progressSchema = z.object({
-  positionMs: z.number().min(0).max(24 * 60 * 60 * 1000),
+  positionMs: z
+    .number()
+    .min(0)
+    .max(24 * 60 * 60 * 1000),
   completed: z.boolean().optional(),
 });
 
 const markerCreateSchema = z.object({
-  startMs: z.number().min(0).max(24 * 60 * 60 * 1000),
-  endMs: z.number().min(0).max(24 * 60 * 60 * 1000).nullable().optional(),
+  startMs: z
+    .number()
+    .min(0)
+    .max(24 * 60 * 60 * 1000),
+  endMs: z
+    .number()
+    .min(0)
+    .max(24 * 60 * 60 * 1000)
+    .nullable()
+    .optional(),
   title: z.string().max(200).optional(),
   tagId: z.number().int().positive().nullable().optional(),
 });
 
 const markerPatchSchema = z.object({
-  startMs: z.number().min(0).max(24 * 60 * 60 * 1000).optional(),
-  endMs: z.number().min(0).max(24 * 60 * 60 * 1000).nullable().optional(),
+  startMs: z
+    .number()
+    .min(0)
+    .max(24 * 60 * 60 * 1000)
+    .optional(),
+  endMs: z
+    .number()
+    .min(0)
+    .max(24 * 60 * 60 * 1000)
+    .nullable()
+    .optional(),
   title: z.string().max(200).optional(),
   tagId: z.number().int().positive().nullable().optional(),
 });

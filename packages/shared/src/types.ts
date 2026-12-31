@@ -94,6 +94,13 @@ export interface SimilarVideo {
   distance: number;
 }
 
+export interface VideoListResult {
+  videos: VideoSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface PlaybackInfo {
   strategy: PlaybackStrategy;
   url: string;

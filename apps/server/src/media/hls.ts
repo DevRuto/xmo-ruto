@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PlaybackInfo, PlaybackStrategy } from "@xmo/shared";
 import { type AppConfig, dataPaths, type MediaEnv } from "../config";
-import { type Db } from "../db/database";
+import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
 import { runChecked } from "./exec";
 
@@ -13,7 +13,9 @@ export interface PrimaryFile {
 }
 
 export function getPrimaryFile(db: Db, videoId: number): PrimaryFile | null {
-  const video = db.prepare("SELECT * FROM videos WHERE id = ? AND deleted_at IS NULL").get(videoId) as any;
+  const video = db
+    .prepare("SELECT * FROM videos WHERE id = ? AND deleted_at IS NULL")
+    .get(videoId) as any;
   if (!video) return null;
   const file = db
     .prepare(
@@ -56,7 +58,7 @@ export function hlsDirForKey(dataDir: string, key: string): string {
 
 export function buildPlaybackInfo(db: Db, videoId: number): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
-  if (!pf || !pf.file) return null;
+  if (!pf?.file) return null;
   const { strategy, transcode } = chooseStrategy(pf.video);
   return {
     strategy,
@@ -76,7 +78,7 @@ export function buildPlaybackInfo(db: Db, videoId: number): PlaybackInfo | null 
 const inflight = new Map<string, Promise<string>>();
 
 async function generateHls(
-  config: AppConfig,
+  _config: AppConfig,
   env: MediaEnv,
   inputPath: string,
   transcode: boolean,
@@ -162,7 +164,8 @@ export async function ensureHlsPlaylist(
 ): Promise<EnsureHlsResult> {
   const pf = getPrimaryFile(db, videoId);
   if (!pf) throw Object.assign(new Error("Video not found"), { status: 404 });
-  if (!pf.file) throw Object.assign(new Error("No playable file is present for this video"), { status: 404 });
+  if (!pf.file)
+    throw Object.assign(new Error("No playable file is present for this video"), { status: 404 });
   const { transcode } = chooseStrategy(pf.video);
   const key = hlsKey(videoId, pf.file.quick_hash, transcode);
   const dir = hlsDirForKey(config.dataDir, key);
@@ -202,7 +205,11 @@ async function directorySize(dir: string): Promise<number> {
   return total;
 }
 
-export async function evictHlsCache(dataDir: string, budgetMb: number, keepKey?: string): Promise<number> {
+export async function evictHlsCache(
+  dataDir: string,
+  budgetMb: number,
+  keepKey?: string,
+): Promise<number> {
   const base = dataPaths.hls(dataDir);
   if (!fs.existsSync(base)) return 0;
   const entries = await fs.promises.readdir(base, { withFileTypes: true });

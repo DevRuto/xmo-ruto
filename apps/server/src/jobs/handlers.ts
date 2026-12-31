@@ -1,5 +1,5 @@
 import type { AppConfig, MediaEnv } from "../config";
-import { type Db } from "../db/database";
+import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
 import type { Logger } from "../log";
 import { evictHlsCache } from "../media/hls";
@@ -75,6 +75,9 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     ctx.throwIfAborted();
     const pruned = await pruneDerived(db, config.dataDir);
     const removed = await evictHlsCache(config.dataDir, getSettings(db).cacheBudgetMb);
-    ctx.progress(1, `Removed ${pruned.thumbs} thumbs, ${pruned.sprites} sprite dirs, ${removed} HLS caches`);
+    ctx.progress(
+      1,
+      `Removed ${pruned.thumbs} thumbs, ${pruned.sprites} sprite dirs, ${removed} HLS caches`,
+    );
   });
 }

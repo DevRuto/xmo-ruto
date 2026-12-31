@@ -141,7 +141,8 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
       recordedAt: row.recorded_at ?? null,
       rating: Number(row.rating ?? 0),
       favorite: Boolean(row.favorite),
-      durationMs: row.duration_ms === null || row.duration_ms === undefined ? null : Number(row.duration_ms),
+      durationMs:
+        row.duration_ms === null || row.duration_ms === undefined ? null : Number(row.duration_ms),
       width: row.width === null || row.width === undefined ? null : Number(row.width),
       height: row.height === null || row.height === undefined ? null : Number(row.height),
       fps: row.fps === null || row.fps === undefined ? null : Number(row.fps),
@@ -304,7 +305,6 @@ export function listVideos(db: Db, filter: VideoFilter): VideoListResult {
     case "random":
       orderBy = "RANDOM()";
       break;
-    case "added":
     default:
       orderBy = `v.created_at ${dir}, v.id ${dir}`;
       break;
@@ -351,7 +351,9 @@ export function getVideoDetail(db: Db, id: number): VideoDetail | null {
   if (!row) return null;
   const summary = hydrateVideos(db, [row])[0]!;
   const files = (
-    db.prepare("SELECT * FROM files WHERE video_id = ? ORDER BY is_primary DESC, id ASC").all(id) as any[]
+    db
+      .prepare("SELECT * FROM files WHERE video_id = ? ORDER BY is_primary DESC, id ASC")
+      .all(id) as any[]
   ).map(toFileDto);
   const markers = listMarkers(db, id);
   const collectionIds = (
@@ -447,7 +449,11 @@ export function deleteVideoRecord(db: Db, id: number): boolean {
   return Number(result.changes) > 0;
 }
 
-export function existingIds(db: Db, table: "tags" | "creators" | "collections", ids: number[]): number[] {
+export function existingIds(
+  db: Db,
+  table: "tags" | "creators" | "collections",
+  ids: number[],
+): number[] {
   const unique = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
   if (!unique.length) return [];
   const rows = db
@@ -469,7 +475,9 @@ export function setVideoCreators(db: Db, videoId: number, creatorIds: number[]):
   const valid = existingIds(db, "creators", creatorIds);
   transaction(db, () => {
     db.prepare("DELETE FROM video_creators WHERE video_id = ?").run(videoId);
-    const insert = db.prepare("INSERT OR IGNORE INTO video_creators(video_id, creator_id) VALUES (?, ?)");
+    const insert = db.prepare(
+      "INSERT OR IGNORE INTO video_creators(video_id, creator_id) VALUES (?, ?)",
+    );
     for (const creatorId of valid) insert.run(videoId, creatorId);
   });
 }
@@ -490,7 +498,9 @@ export function bulkUpdateVideos(db: Db, ids: number[], patch: BulkPatch): numbe
   transaction(db, () => {
     const now = nowIso();
     const existingVideos = db
-      .prepare(`SELECT id FROM videos WHERE id IN (${unique.map(() => "?").join(",")}) AND deleted_at IS NULL`)
+      .prepare(
+        `SELECT id FROM videos WHERE id IN (${unique.map(() => "?").join(",")}) AND deleted_at IS NULL`,
+      )
       .all(...unique) as any[];
     const videoIds = existingVideos.map((r) => Number(r.id));
     changed = videoIds.length;
@@ -498,13 +508,19 @@ export function bulkUpdateVideos(db: Db, ids: number[], patch: BulkPatch): numbe
 
     const addTags = existingIds(db, "tags", patch.addTagIds ?? []);
     const removeTags = existingIds(db, "tags", patch.removeTagIds ?? []);
-    const addTagStmt = db.prepare("INSERT OR IGNORE INTO video_tags(video_id, tag_id) VALUES (?, ?)");
+    const addTagStmt = db.prepare(
+      "INSERT OR IGNORE INTO video_tags(video_id, tag_id) VALUES (?, ?)",
+    );
     const removeTagStmt = db.prepare("DELETE FROM video_tags WHERE video_id = ? AND tag_id = ?");
     for (const videoId of videoIds) {
       for (const tagId of addTags) addTagStmt.run(videoId, tagId);
       for (const tagId of removeTags) removeTagStmt.run(videoId, tagId);
       if (patch.rating !== undefined) {
-        db.prepare("UPDATE videos SET rating = ?, updated_at = ? WHERE id = ?").run(patch.rating, now, videoId);
+        db.prepare("UPDATE videos SET rating = ?, updated_at = ? WHERE id = ?").run(
+          patch.rating,
+          now,
+          videoId,
+        );
       }
       if (patch.favorite !== undefined) {
         db.prepare("UPDATE videos SET favorite = ?, updated_at = ? WHERE id = ?").run(
@@ -519,7 +535,9 @@ export function bulkUpdateVideos(db: Db, ids: number[], patch: BulkPatch): numbe
     if (addCollectionId !== undefined && existingIds(db, "collections", [addCollectionId]).length) {
       for (const videoId of videoIds) {
         const maxRow = db
-          .prepare("SELECT COALESCE(MAX(position), -1) AS maxPos FROM collection_videos WHERE collection_id = ?")
+          .prepare(
+            "SELECT COALESCE(MAX(position), -1) AS maxPos FROM collection_videos WHERE collection_id = ?",
+          )
           .get(addCollectionId) as any;
         db.prepare(
           "INSERT OR IGNORE INTO collection_videos(collection_id, video_id, position) VALUES (?, ?, ?)",
@@ -544,7 +562,9 @@ export function addVideoProgress(
   id: number,
   input: { positionMs: number; completed?: boolean },
 ): VideoDetail | null {
-  const current = db.prepare("SELECT resume_ms, duration_ms FROM videos WHERE id = ? AND deleted_at IS NULL").get(id) as any;
+  const current = db
+    .prepare("SELECT resume_ms, duration_ms FROM videos WHERE id = ? AND deleted_at IS NULL")
+    .get(id) as any;
   if (!current) return null;
   const now = nowIso();
   if (input.completed) {
@@ -556,7 +576,11 @@ export function addVideoProgress(
       const margin = Math.min(5000, duration * 0.05);
       if (position > duration - margin) position = 0;
     }
-    db.prepare("UPDATE videos SET resume_ms = ?, updated_at = ? WHERE id = ?").run(position, now, id);
+    db.prepare("UPDATE videos SET resume_ms = ?, updated_at = ? WHERE id = ?").run(
+      position,
+      now,
+      id,
+    );
   }
   return getVideoDetail(db, id);
 }
@@ -564,7 +588,9 @@ export function addVideoProgress(
 export function markVideoPlayed(db: Db, id: number): VideoDetail | null {
   const now = nowIso();
   const result = db
-    .prepare("UPDATE videos SET play_count = play_count + 1, last_played_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
+    .prepare(
+      "UPDATE videos SET play_count = play_count + 1, last_played_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+    )
     .run(now, now, id);
   if (Number(result.changes) === 0) return null;
   return getVideoDetail(db, id);
@@ -580,7 +606,14 @@ export function createMarker(
     .prepare(
       "INSERT INTO markers(video_id, start_ms, end_ms, title, tag_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .run(videoId, Math.max(0, Math.round(input.startMs)), input.endMs ?? null, (input.title ?? "").slice(0, 200), input.tagId ?? null, now);
+    .run(
+      videoId,
+      Math.max(0, Math.round(input.startMs)),
+      input.endMs ?? null,
+      (input.title ?? "").slice(0, 200),
+      input.tagId ?? null,
+      now,
+    );
   return getMarker(db, Number(result.lastInsertRowid))!;
 }
 
@@ -632,8 +665,15 @@ function hammingHex(a: string, b: string): number {
   }
 }
 
-export function similarVideos(db: Db, videoId: number, limit = 8, maxDistance = 24): SimilarVideo[] {
-  const target = db.prepare("SELECT phash FROM videos WHERE id = ? AND deleted_at IS NULL").get(videoId) as any;
+export function similarVideos(
+  db: Db,
+  videoId: number,
+  limit = 8,
+  maxDistance = 24,
+): SimilarVideo[] {
+  const target = db
+    .prepare("SELECT phash FROM videos WHERE id = ? AND deleted_at IS NULL")
+    .get(videoId) as any;
   if (!target?.phash) return [];
   const rows = db
     .prepare("SELECT * FROM videos WHERE deleted_at IS NULL AND id != ? AND phash IS NOT NULL")

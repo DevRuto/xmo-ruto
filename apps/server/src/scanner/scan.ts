@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { type LibraryRootDto, parseFilename } from "@xmo/shared";
-import { type AppConfig, type MediaEnv } from "../config";
+import type { AppConfig, MediaEnv } from "../config";
 import { type Db, nowIso } from "../db/database";
 import { listRoots } from "../db/misc";
 import { createVideoRecord, updateVideo } from "../db/videos";
@@ -89,7 +89,12 @@ async function probeAndUpdate(args: {
   }
 }
 
-function findFileByHash(db: Db, hash: string, size: number, status: "missing" | "present"): FileRow | null {
+function findFileByHash(
+  db: Db,
+  hash: string,
+  size: number,
+  status: "missing" | "present",
+): FileRow | null {
   const row = db
     .prepare(
       "SELECT id, video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary FROM files WHERE quick_hash = ? AND size_bytes = ? AND status = ? ORDER BY id LIMIT 1",
@@ -116,7 +121,9 @@ async function handleNewFile(args: {
       "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, status = 'present', updated_at = ? WHERE id = ?",
     ).run(walked.path, walked.size, walked.mtimeMs, now, missingMatch.id);
     const hasPrimary = db
-      .prepare("SELECT 1 AS x FROM files WHERE video_id = ? AND is_primary = 1 AND status = 'present'")
+      .prepare(
+        "SELECT 1 AS x FROM files WHERE video_id = ? AND is_primary = 1 AND status = 'present'",
+      )
       .get(missingMatch.video_id);
     if (!hasPrimary) {
       db.prepare("UPDATE files SET is_primary = 1 WHERE id = ?").run(missingMatch.id);
@@ -134,16 +141,7 @@ async function handleNewFile(args: {
   if (presentMatch) {
     db.prepare(
       "INSERT INTO files(video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary, probed_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'present', 0, ?, ?, ?)",
-    ).run(
-      presentMatch.video_id,
-      walked.path,
-      walked.size,
-      walked.mtimeMs,
-      hash,
-      null,
-      now,
-      now,
-    );
+    ).run(presentMatch.video_id, walked.path, walked.size, walked.mtimeMs, hash, null, now, now);
     return "duplicate";
   }
 
@@ -238,7 +236,10 @@ async function handleChangedFile(args: {
   return "updated";
 }
 
-export async function runScan(deps: ScanDeps, opts: { rootId?: number } = {}): Promise<ScanSummary> {
+export async function runScan(
+  deps: ScanDeps,
+  opts: { rootId?: number } = {},
+): Promise<ScanSummary> {
   const { db, config, env, log, ctx } = deps;
   const summary: ScanSummary = {
     roots: 0,
@@ -379,7 +380,7 @@ export async function runScan(deps: ScanDeps, opts: { rootId?: number } = {}): P
       ctx.throwIfAborted();
       const videoId = queue[idx]!;
       const pf = getPrimaryFile(db, videoId);
-      if (!pf || !pf.file) {
+      if (!pf?.file) {
         previewDone++;
         continue;
       }

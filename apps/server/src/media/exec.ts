@@ -73,7 +73,11 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
   });
 }
 
-export async function runChecked(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
+export async function runChecked(
+  cmd: string,
+  args: string[],
+  opts: RunOptions = {},
+): Promise<RunResult> {
   const result = await runCommand(cmd, args, opts);
   if (result.code !== 0) {
     const detail = result.stderr.trim().slice(-800) || `exit code ${result.code}`;
@@ -89,7 +93,10 @@ export interface ToolInfo {
 
 export async function checkTool(cmdPath: string): Promise<ToolInfo> {
   try {
-    const result = await runCommand(cmdPath, ["-version"], { timeoutMs: 10_000, maxStdoutBytes: 1_000_000 });
+    const result = await runCommand(cmdPath, ["-version"], {
+      timeoutMs: 10_000,
+      maxStdoutBytes: 1_000_000,
+    });
     if (result.code !== 0) return { available: false, version: null };
     const firstLine = result.stdout.toString("utf8").split(/\r?\n/)[0]?.trim() ?? "";
     return { available: true, version: firstLine || null };

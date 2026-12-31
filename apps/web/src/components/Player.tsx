@@ -1,0 +1,695 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { spriteFrameAt, type VideoDetail } from "@xmo/shared";
+import type Hls from "hls.js";
+import {
+  Maximize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import {
+  forwardRef,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { api } from "../lib/api";
+import { formatDuration, formatTimePrecise, spriteSheetUrl, thumbnailUrl } from "../lib/format";
+import { usePlayback, useSettings } from "../lib/queries";
+import { Button, cn, Spinner } from "./ui";
+
+export interface PlayerHandle {
+  seek(ms: number): void;
+  getTimeMs(): number;
+}
+
+const HIDE_DELAY_MS = 2600;
+
+export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function Player(
+  { video },
+  ref,
+) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const qc = useQueryClient();
+  const playbackQuery = usePlayback(video.id);
+  const { data: settings } = useSettings();
+
+  const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [currentMs, setCurrentMs] = useState(0);
+  const [durationMs, setDurationMs] = useState(video.durationMs ?? 0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [showResume, setShowResume] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [hover, setHover] = useState<{ x: number; timeMs: number } | null>(null);
+
+  const endedRef = useRef(false);
+  const playedRef = useRef(false);
+  const lastSavedRef = useRef(0);
+  const draggingRef = useRef(false);
+  const resumeTimerRef = useRef<number | null>(null);
+
+  const persistProgress = useCallback(
+    (completed: boolean, keepalive = false) => {
+      const el = videoRef.current;
+      if (!el) return;
+      const positionMs = Math.round((el.currentTime || 0) * 1000);
+      if (!completed && positionMs < 500) return;
+      lastSavedRef.current = positionMs;
+      void fetch(`/api/videos/${video.id}/progress`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ positionMs, completed }),
+        keepalive,
+      })
+        .then((res) => {
+          if (res.ok && completed) {
+            void qc.invalidateQueries({ queryKey: ["video", video.id] });
+            void qc.invalidateQueries({ queryKey: ["videos"] });
+          }
+        })
+        .catch(() => {});
+    },
+    [video.id, qc],
+  );
+
+  // Attach the media source according to the playback strategy.
+  useEffect(() => {
+    const info = playbackQuery.data;
+    const el = videoRef.current;
+    if (!info || !el) return;
+    let cancelled = false;
+    let hls: Hls | null = null;
+    setError(null);
+    setLoading(true);
+    setEnded(false);
+    endedRef.current = false;
+    playedRef.current = false;
+
+    if (info.strategy === "direct" || el.canPlayType("application/vnd.apple.mpegurl")) {
+      el.src = info.url;
+      el.load();
+    } else {
+      void import("hls.js")
+        .then(({ default: HlsCtor }) => {
+          if (cancelled) return;
+          if (!HlsCtor.isSupported()) {
+            setError("HLS playback is not supported in this browser.");
+            setLoading(false);
+            return;
+          }
+          hls = new HlsCtor({ maxBufferLength: 60 });
+          hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+            if (!data.fatal) return;
+            setError(`Playback failed: ${data.details}`);
+            setLoading(false);
+          });
+          hls.loadSource(info.url);
+          hls.attachMedia(el);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setError("Could not load the HLS player.");
+            setLoading(false);
+          }
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
+      el.pause();
+      el.removeAttribute("src");
+      try {
+        el.load();
+      } catch {
+        // ignore
+      }
+    };
+  }, [playbackQuery.data]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    const initial = settings?.defaultVolume ?? 1;
+    el.volume = initial;
+    setVolume(initial);
+  }, [settings?.defaultVolume]);
+
+  useEffect(() => {
+    const onUnload = () => {
+      if (!endedRef.current) persistProgress(false, true);
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      const el = videoRef.current;
+      if (!endedRef.current && el && el.currentTime > 0.5 && !el.ended)
+        persistProgress(false, true);
+    };
+  }, [persistProgress]);
+
+  const seekTo = useCallback(
+    (ms: number) => {
+      const el = videoRef.current;
+      if (!el) return;
+      const max = durationMs > 0 ? durationMs : ms;
+      const clamped = Math.max(0, Math.min(max, ms));
+      el.currentTime = clamped / 1000;
+      setCurrentMs(clamped);
+    },
+    [durationMs],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      seek: (ms: number) => seekTo(ms),
+      getTimeMs: () => Math.round((videoRef.current?.currentTime ?? 0) * 1000),
+    }),
+    [seekTo],
+  );
+
+  const togglePlay = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.paused || el.ended) {
+      if (endedRef.current || el.ended) el.currentTime = 0;
+      void el.play().catch(() => {
+        setError("Playback was blocked by the browser or failed to start.");
+      });
+    } else {
+      el.pause();
+    }
+  };
+
+  const seekBy = (deltaMs: number) => {
+    const el = videoRef.current;
+    if (!el) return;
+    seekTo(el.currentTime * 1000 + deltaMs);
+  };
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void el.requestFullscreen?.().catch(() => {});
+    }
+  };
+
+  const togglePip = () => {
+    const el = videoRef.current as
+      | (HTMLVideoElement & {
+          requestPictureInPicture?: () => Promise<unknown>;
+        })
+      | null;
+    if (!el?.requestPictureInPicture) return;
+    if (document.pictureInPictureElement) {
+      void document.exitPictureInPicture().catch(() => {});
+    } else {
+      void el.requestPictureInPicture().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const el = videoRef.current;
+      if (!el) return;
+      switch (event.key) {
+        case " ":
+        case "k":
+          event.preventDefault();
+          togglePlay();
+          break;
+        case "ArrowLeft":
+          event.preventDefault();
+          seekBy(-5000);
+          break;
+        case "ArrowRight":
+          event.preventDefault();
+          seekBy(5000);
+          break;
+        case "j":
+          event.preventDefault();
+          seekBy(-10000);
+          break;
+        case "l":
+          event.preventDefault();
+          seekBy(10000);
+          break;
+        case "f":
+          event.preventDefault();
+          toggleFullscreen();
+          break;
+        case "m":
+          event.preventDefault();
+          el.muted = !el.muted;
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [seekTo]);
+
+  useEffect(() => {
+    if (!playing) {
+      setControlsVisible(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setControlsVisible(false), HIDE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [playing, controlsVisible]);
+
+  const wakeControls = () => {
+    if (!controlsVisible) setControlsVisible(true);
+  };
+
+  const handleLoadedMetadata = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    const ms = Number.isFinite(el.duration)
+      ? Math.round(el.duration * 1000)
+      : (video.durationMs ?? 0);
+    setDurationMs(ms);
+    setLoading(false);
+    if (video.resumeMs > 3000 && (!Number.isFinite(el.duration) || video.resumeMs < ms - 5000)) {
+      el.currentTime = video.resumeMs / 1000;
+      setCurrentMs(video.resumeMs);
+      setShowResume(true);
+      if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = window.setTimeout(() => setShowResume(false), 7000);
+    }
+    if (settings?.autoplay) {
+      void el.play().catch(() => {});
+    }
+  };
+
+  const handleTimeUpdate = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    const ms = Math.round(el.currentTime * 1000);
+    if (!draggingRef.current) setCurrentMs(ms);
+    if (!el.paused && !el.ended && Math.abs(ms - lastSavedRef.current) > 10000) {
+      persistProgress(false);
+    }
+  };
+
+  const handlePlay = () => {
+    setEnded(false);
+    endedRef.current = false;
+    setPlaying(true);
+  };
+
+  const handlePlaying = () => {
+    setLoading(false);
+    setShowResume(false);
+    if (!playedRef.current) {
+      playedRef.current = true;
+      void api
+        .played(video.id)
+        .then(() => {
+          void qc.invalidateQueries({ queryKey: ["video", video.id] });
+          void qc.invalidateQueries({ queryKey: ["videos"] });
+        })
+        .catch(() => {});
+    }
+  };
+
+  const handlePause = () => {
+    setPlaying(false);
+    if (!endedRef.current) persistProgress(false);
+  };
+
+  const handleEnded = () => {
+    setEnded(true);
+    endedRef.current = true;
+    setPlaying(false);
+    setCurrentMs(durationMs);
+    persistProgress(true);
+  };
+
+  const handleError = () => {
+    if (!videoRef.current?.error) return;
+    setError("The video could not be loaded.");
+    setLoading(false);
+  };
+
+  const timeFromClientX = (clientX: number): number => {
+    const el = timelineRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    const fraction =
+      rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
+    return fraction * durationMs;
+  };
+
+  const handleTimelineDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    draggingRef.current = true;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const time = timeFromClientX(event.clientX);
+    setHover({ x: event.clientX - rect.left, timeMs: time });
+    setCurrentMs(time);
+  };
+
+  const handleTimelineMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const time = timeFromClientX(event.clientX);
+    setHover({ x: event.clientX - rect.left, timeMs: time });
+    if (draggingRef.current) setCurrentMs(time);
+  };
+
+  const handleTimelineUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // ignore
+    }
+    const time = timeFromClientX(event.clientX);
+    const el = videoRef.current;
+    if (el) {
+      el.currentTime = time / 1000;
+      setCurrentMs(time);
+      persistProgress(false);
+    }
+  };
+
+  const effectiveDuration = durationMs || video.durationMs || 0;
+  const pct =
+    effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentMs / effectiveDuration) * 100)) : 0;
+  const previewMeta = video.spriteMeta && video.spriteState === "ready" ? video.spriteMeta : null;
+  const previewFrame = hover && previewMeta ? spriteFrameAt(previewMeta, hover.timeMs) : null;
+  const timelineWidth = timelineRef.current?.clientWidth ?? 0;
+  const hoverLeft =
+    hover && timelineWidth > 0
+      ? Math.max(84, Math.min(timelineWidth - 84, hover.x))
+      : (hover?.x ?? 0);
+
+  const queryError = playbackQuery.isError
+    ? ((playbackQuery.error as Error)?.message ?? "Playback is not available.")
+    : null;
+  const fatalError = queryError ?? error;
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-black fullscreen:aspect-auto fullscreen:h-screen fullscreen:rounded-none"
+      onMouseMove={wakeControls}
+      onMouseLeave={() => {
+        if (playing) setControlsVisible(false);
+        if (!draggingRef.current) setHover(null);
+      }}
+    >
+      <video
+        ref={videoRef}
+        poster={thumbnailUrl(video) ?? undefined}
+        playsInline
+        preload="metadata"
+        className="h-full w-full object-contain"
+        onClick={togglePlay}
+        onLoadedMetadata={handleLoadedMetadata}
+        onTimeUpdate={handleTimeUpdate}
+        onPlay={handlePlay}
+        onPlaying={handlePlaying}
+        onPause={handlePause}
+        onEnded={handleEnded}
+        onError={handleError}
+        onWaiting={() => setLoading(true)}
+        onCanPlay={() => setLoading(false)}
+        onVolumeChange={(event) => {
+          const el = event.currentTarget;
+          setVolume(el.volume);
+          setMuted(el.muted);
+        }}
+      />
+
+      {fatalError ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center">
+          <div className="text-sm font-medium text-red-300">Playback unavailable</div>
+          <div className="max-w-md text-xs leading-relaxed text-zinc-400">{fatalError}</div>
+          {!queryError && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setError(null);
+                void playbackQuery.refetch();
+              }}
+            >
+              Retry
+            </Button>
+          )}
+        </div>
+      ) : (playbackQuery.isLoading || loading) && !ended ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/40 text-sm text-zinc-300">
+          <Spinner className="h-6 w-6" />
+          <span>Preparing playback…</span>
+        </div>
+      ) : null}
+
+      {!fatalError && !loading && !playing && !ended && !showResume && (
+        <button
+          type="button"
+          onClick={togglePlay}
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition-colors hover:bg-white/25"
+          aria-label="Play"
+        >
+          <Play className="ml-1 h-7 w-7 fill-white" />
+        </button>
+      )}
+
+      {!fatalError && ended && (
+        <button
+          type="button"
+          onClick={togglePlay}
+          className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white backdrop-blur transition-colors hover:bg-white/25"
+          aria-label="Replay"
+        >
+          <RotateCcw className="h-7 w-7" />
+        </button>
+      )}
+
+      {showResume && !fatalError && (
+        <div className="absolute left-3 top-3 flex items-center gap-2 rounded-lg border border-line bg-black/75 px-2.5 py-1.5 text-xs text-zinc-200 backdrop-blur">
+          <span>Resumed at {formatDuration(video.resumeMs)}</span>
+          <button
+            type="button"
+            className="font-medium text-indigo-300 hover:text-indigo-200"
+            onClick={() => {
+              setShowResume(false);
+              seekTo(0);
+            }}
+          >
+            Start over
+          </button>
+        </div>
+      )}
+
+      {!fatalError && (
+        <div
+          className={cn(
+            "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-3 pb-2.5 pt-12 transition-opacity duration-200",
+            controlsVisible || !playing ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
+        >
+          <div className="relative">
+            {hover && (
+              <div
+                className="pointer-events-none absolute bottom-full z-10 mb-3 -translate-x-1/2"
+                style={{ left: hoverLeft }}
+              >
+                <div className="overflow-hidden rounded-lg border border-white/15 bg-black/90 shadow-xl">
+                  {previewFrame && previewMeta && previewFrame.sheet < previewMeta.sheetCount ? (
+                    <div
+                      className="bg-no-repeat"
+                      style={{
+                        width: previewMeta.tileW,
+                        height: previewMeta.tileH,
+                        backgroundImage: `url(${spriteSheetUrl(video.id, previewFrame.sheet, video.spriteKey)})`,
+                        backgroundSize: `${previewFrame.bgWidth}px ${previewFrame.bgHeight}px`,
+                        backgroundPosition: `-${previewFrame.left}px -${previewFrame.top}px`,
+                      }}
+                    />
+                  ) : (
+                    <div className="flex h-[54px] w-[96px] items-center justify-center text-[11px] text-zinc-400">
+                      No scrub preview
+                    </div>
+                  )}
+                  <div className="bg-black/90 px-2 py-1 text-center text-[11px] font-medium tabular-nums text-zinc-100">
+                    {formatTimePrecise(hover.timeMs)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div
+              ref={timelineRef}
+              className="relative flex h-5 cursor-pointer touch-none select-none items-center"
+              onPointerDown={handleTimelineDown}
+              onPointerMove={handleTimelineMove}
+              onPointerUp={handleTimelineUp}
+              onPointerCancel={handleTimelineUp}
+              onPointerLeave={() => {
+                if (!draggingRef.current) setHover(null);
+              }}
+              role="slider"
+              aria-label="Seek"
+              aria-valuemin={0}
+              aria-valuemax={effectiveDuration}
+              aria-valuenow={currentMs}
+              tabIndex={-1}
+            >
+              <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/25">
+                <div className="h-full rounded-full bg-indigo-400" style={{ width: `${pct}%` }} />
+              </div>
+              {video.markers.map((marker) =>
+                effectiveDuration > 0 ? (
+                  <span
+                    key={marker.id}
+                    title={marker.title || "Marker"}
+                    className="pointer-events-none absolute top-1/2 h-3 w-[3px] -translate-y-1/2 rounded-sm bg-amber-300 shadow"
+                    style={{
+                      left: `${Math.min(100, (marker.startMs / effectiveDuration) * 100)}%`,
+                    }}
+                  />
+                ) : null,
+              )}
+              {hover && (
+                <span
+                  className="pointer-events-none absolute top-0 h-5 w-[2px] -translate-x-1/2 bg-white/80"
+                  style={{ left: hover.x }}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="mt-1 flex items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-white hover:bg-white/15"
+              onClick={togglePlay}
+              aria-label={playing ? "Pause" : "Play"}
+            >
+              {playing ? (
+                <Pause className="h-4 w-4 fill-white" />
+              ) : (
+                <Play className="h-4 w-4 fill-white" />
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-zinc-200 hover:bg-white/15"
+              onClick={() => seekBy(-10000)}
+              aria-label="Back 10 seconds"
+              title="Back 10s (J)"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-zinc-200 hover:bg-white/15"
+              onClick={() => seekBy(10000)}
+              aria-label="Forward 10 seconds"
+              title="Forward 10s (L)"
+            >
+              <RotateCw className="h-4 w-4" />
+            </Button>
+            <span className="ml-1 text-xs tabular-nums text-zinc-200">
+              {formatDuration(currentMs)} <span className="text-zinc-500">/</span>{" "}
+              {formatDuration(effectiveDuration || null)}
+            </span>
+            <span className="flex-1" />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-zinc-200 hover:bg-white/15"
+              onClick={() => {
+                const el = videoRef.current;
+                if (el) el.muted = !el.muted;
+              }}
+              aria-label={muted ? "Unmute" : "Mute"}
+            >
+              {muted || volume === 0 ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </Button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={muted ? 0 : volume}
+              onChange={(event) => {
+                const el = videoRef.current;
+                if (!el) return;
+                const value = Number(event.target.value);
+                el.volume = value;
+                el.muted = value === 0;
+              }}
+              className="h-1 w-20 cursor-pointer"
+              aria-label="Volume"
+            />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="hidden text-zinc-200 hover:bg-white/15 sm:inline-flex"
+              onClick={togglePip}
+              aria-label="Picture in picture"
+              title="Picture in picture"
+            >
+              <PictureInPicture2 className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-zinc-200 hover:bg-white/15"
+              onClick={toggleFullscreen}
+              aria-label="Fullscreen"
+              title="Fullscreen (F)"
+            >
+              <Maximize className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});

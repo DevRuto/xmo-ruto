@@ -1,12 +1,12 @@
 import fs from "node:fs";
-import { type AppConfig, type MediaEnv, dataPaths, mediaEnv } from "./config";
+import { type AppConfig, dataPaths, type MediaEnv, mediaEnv } from "./config";
 import { type Db, openDatabase } from "./db/database";
 import { migrate } from "./db/migrations";
 import { markInterruptedJobs } from "./db/misc";
 import { EventBus } from "./jobs/bus";
 import { registerJobHandlers } from "./jobs/handlers";
 import { JobQueue } from "./jobs/queue";
-import { type Logger, createLogger } from "./log";
+import { createLogger, type Logger } from "./log";
 
 export interface AppContext {
   db: Db;

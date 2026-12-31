@@ -8,7 +8,8 @@
       "!**/data",
       "!**/videos",
       "!**/package-lock.json",
-      "!**/coverage"
+      "!**/coverage",
+      "!**/*.md"
     ]
   },
   "formatter": {
@@ -38,7 +39,9 @@
         "useButtonType": "off",
         "noLabelWithoutControl": "off",
         "useFocusableInteractive": "off",
-        "useAriaPropsForRole": "off"
+        "useAriaPropsForRole": "off",
+        "noAutofocus": "off",
+        "useMediaCaption": "off"
       }
     }
   },

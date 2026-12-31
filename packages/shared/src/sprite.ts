@@ -11,7 +11,10 @@ export interface SpriteFrame {
 }
 
 export function spriteFrameAt(meta: SpriteMeta, timeMs: number): SpriteFrame {
-  const idx = Math.max(0, Math.min(meta.frameCount - 1, Math.floor(Math.max(0, timeMs) / meta.intervalMs)));
+  const idx = Math.max(
+    0,
+    Math.min(meta.frameCount - 1, Math.floor(Math.max(0, timeMs) / meta.intervalMs)),
+  );
   const perSheet = meta.cols * meta.rows;
   const sheet = Math.floor(idx / perSheet);
   const local = idx % perSheet;

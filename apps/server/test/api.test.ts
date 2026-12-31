@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type {
   CollectionDetail,
   CollectionDto,
   HealthDto,
   JobDto,
   LibraryRootDto,
-  MarkerDto,
   PlaybackInfo,
   SavedFilterDto,
   TagDto,
@@ -15,6 +13,7 @@ import type {
   VideoListResult,
   VideoSummary,
 } from "@xmo/shared";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnv, makeClip, type TestEnv } from "./helpers";
 
 describe("xmo-ruto server (integration)", () => {
@@ -274,10 +273,14 @@ describe("xmo-ruto server (integration)", () => {
     const longOnly = await env.json<VideoListResult>("/api/videos?minDurationMs=3000");
     expect(longOnly.videos.map((v) => v.id)).toEqual([other.id]);
 
-    const dateFiltered = await env.json<VideoListResult>("/api/videos?recordedFrom=2026-12-01&recordedTo=2026-12-31");
+    const dateFiltered = await env.json<VideoListResult>(
+      "/api/videos?recordedFrom=2026-12-01&recordedTo=2026-12-31",
+    );
     expect(dateFiltered.videos.map((v) => v.id)).toEqual([replay.id]);
 
-    const paged = await env.json<VideoListResult>("/api/videos?limit=1&offset=1&sort=title&order=asc");
+    const paged = await env.json<VideoListResult>(
+      "/api/videos?limit=1&offset=1&sort=title&order=asc",
+    );
     expect(paged.videos).toHaveLength(1);
     expect(paged.total).toBe(2);
     expect(paged.videos[0]!.title).toBe("Replay");
@@ -287,12 +290,18 @@ describe("xmo-ruto server (integration)", () => {
   });
 
   it("supports markers, progress, played state and bulk edits", async () => {
-    const marker = await post(`/api/videos/${replay.id}/markers`, { startMs: 500, title: "Clutch" });
+    const marker = await post(`/api/videos/${replay.id}/markers`, {
+      startMs: 500,
+      title: "Clutch",
+    });
     expect(marker.title).toBe("Clutch");
     const withMarkers = await env.json<VideoListResult>("/api/videos?hasMarkers=true");
     expect(withMarkers.videos.map((v) => v.id)).toEqual([replay.id]);
 
-    const patched = await patch(`/api/markers/${marker.id}`, { title: "Clutch play", startMs: 750 });
+    const patched = await patch(`/api/markers/${marker.id}`, {
+      title: "Clutch play",
+      startMs: 750,
+    });
     expect(patched.title).toBe("Clutch play");
     expect(patched.startMs).toBe(750);
 
@@ -305,7 +314,10 @@ describe("xmo-ruto server (integration)", () => {
     const playedFilter = await env.json<VideoListResult>("/api/videos?played=true");
     expect(playedFilter.videos.map((v) => v.id)).toEqual([replay.id]);
 
-    const reset = await post(`/api/videos/${replay.id}/progress`, { positionMs: 2000, completed: true });
+    const reset = await post(`/api/videos/${replay.id}/progress`, {
+      positionMs: 2000,
+      completed: true,
+    });
     expect(reset.resumeMs).toBe(0);
 
     const bulkTag = await post("/api/tags", { name: "Bulk" });
@@ -355,7 +367,10 @@ describe("xmo-ruto server (integration)", () => {
     const byCreator = await env.json<VideoListResult>(`/api/videos?creators=${creator.id}`);
     expect(byCreator.total).toBe(1);
 
-    const collection = await post("/api/collections", { name: "Best of", description: "Highlights" });
+    const collection = await post("/api/collections", {
+      name: "Best of",
+      description: "Highlights",
+    });
     expect(collection.videoCount).toBe(0);
     const added = await post(`/api/collections/${collection.id}/videos`, {
       videoIds: [replay.id, other.id],
@@ -373,7 +388,9 @@ describe("xmo-ruto server (integration)", () => {
     const afterReorder = await env.json<CollectionDetail>(`/api/collections/${collection.id}`);
     expect(afterReorder.videos.map((v) => v.id)).toEqual([other.id, replay.id]);
 
-    const inCollection = await env.json<VideoListResult>(`/api/videos?collections=${collection.id}`);
+    const inCollection = await env.json<VideoListResult>(
+      `/api/videos?collections=${collection.id}`,
+    );
     expect(inCollection.total).toBe(2);
 
     await del(`/api/collections/${collection.id}/videos/${other.id}`);

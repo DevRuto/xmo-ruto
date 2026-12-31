@@ -21,9 +21,13 @@ export function listTags(db: Db, q?: string): TagDto[] {
     FROM tags t LEFT JOIN video_tags vt ON vt.tag_id = t.id`;
   const rows = q
     ? (db
-        .prepare(`${base} WHERE t.name LIKE ? ESCAPE '\\' GROUP BY t.id ORDER BY video_count DESC, t.name COLLATE NOCASE`)
+        .prepare(
+          `${base} WHERE t.name LIKE ? ESCAPE '\\' GROUP BY t.id ORDER BY video_count DESC, t.name COLLATE NOCASE`,
+        )
         .all(likePattern(q)) as any[])
-    : (db.prepare(`${base} GROUP BY t.id ORDER BY video_count DESC, t.name COLLATE NOCASE`).all() as any[]);
+    : (db
+        .prepare(`${base} GROUP BY t.id ORDER BY video_count DESC, t.name COLLATE NOCASE`)
+        .all() as any[]);
   return rows.map(toTagDto);
 }
 
@@ -93,9 +97,13 @@ export function listCreators(db: Db, q?: string): CreatorDto[] {
     FROM creators c LEFT JOIN video_creators vc ON vc.creator_id = c.id`;
   const rows = q
     ? (db
-        .prepare(`${base} WHERE c.name LIKE ? ESCAPE '\\' GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`)
+        .prepare(
+          `${base} WHERE c.name LIKE ? ESCAPE '\\' GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`,
+        )
         .all(likePattern(q)) as any[])
-    : (db.prepare(`${base} GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`).all() as any[]);
+    : (db
+        .prepare(`${base} GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`)
+        .all() as any[]);
   return rows.map(toCreatorDto);
 }
 
@@ -185,7 +193,10 @@ export function getCollectionDetail(db: Db, id: number): CollectionDetail | null
   return { ...collection, videos: hydrateVideos(db, rows) };
 }
 
-export function createCollection(db: Db, input: { name: string; description?: string }): CollectionDto {
+export function createCollection(
+  db: Db,
+  input: { name: string; description?: string },
+): CollectionDto {
   const result = db
     .prepare("INSERT INTO collections(name, description, created_at) VALUES (?, ?, ?)")
     .run(input.name.trim(), input.description ?? "", nowIso());
@@ -217,7 +228,9 @@ export function addVideosToCollection(db: Db, collectionId: number, videoIds: nu
   let added = 0;
   transaction(db, () => {
     const maxRow = db
-      .prepare("SELECT COALESCE(MAX(position), -1) AS maxPos FROM collection_videos WHERE collection_id = ?")
+      .prepare(
+        "SELECT COALESCE(MAX(position), -1) AS maxPos FROM collection_videos WHERE collection_id = ?",
+      )
       .get(collectionId) as any;
     let position = Number(maxRow.maxPos) + 1;
     const insert = db.prepare(
@@ -255,7 +268,9 @@ export function reorderCollection(db: Db, collectionId: number, videoIds: number
     const update = db.prepare(
       "UPDATE collection_videos SET position = ? WHERE collection_id = ? AND video_id = ?",
     );
-    videoIds.forEach((videoId, index) => update.run(index, collectionId, videoId));
+    videoIds.forEach((videoId, index) => {
+      update.run(index, collectionId, videoId);
+    });
   });
   return true;
 }
@@ -274,7 +289,9 @@ function rowToSavedFilter(row: any): SavedFilterDto {
 }
 
 export function listSavedFilters(db: Db): SavedFilterDto[] {
-  const rows = db.prepare("SELECT * FROM saved_filters ORDER BY name COLLATE NOCASE, id").all() as any[];
+  const rows = db
+    .prepare("SELECT * FROM saved_filters ORDER BY name COLLATE NOCASE, id")
+    .all() as any[];
   return rows.map(rowToSavedFilter);
 }
 
@@ -283,7 +300,10 @@ export function getSavedFilter(db: Db, id: number): SavedFilterDto | null {
   return row ? rowToSavedFilter(row) : null;
 }
 
-export function createSavedFilter(db: Db, input: { name: string; filterJson: string }): SavedFilterDto {
+export function createSavedFilter(
+  db: Db,
+  input: { name: string; filterJson: string },
+): SavedFilterDto {
   const result = db
     .prepare("INSERT INTO saved_filters(name, filter_json, created_at) VALUES (?, ?, ?)")
     .run(input.name.trim(), input.filterJson, nowIso());

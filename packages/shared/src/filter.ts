@@ -1,6 +1,14 @@
 import { z } from "zod";
 
-export const SORT_FIELDS = ["added", "recorded", "title", "duration", "rating", "plays", "random"] as const;
+export const SORT_FIELDS = [
+  "added",
+  "recorded",
+  "title",
+  "duration",
+  "rating",
+  "plays",
+  "random",
+] as const;
 export type SortField = (typeof SORT_FIELDS)[number];
 
 export const SORT_LABELS: Record<SortField, string> = {
@@ -69,7 +77,10 @@ const FILTER_KEYS = new Set([
   "offset",
 ]);
 
-export type RawFilterInput = Record<string, string | string[] | number | boolean | undefined | null>;
+export type RawFilterInput = Record<
+  string,
+  string | string[] | number | boolean | undefined | null
+>;
 
 export interface QueryParamsLike {
   entries(): IterableIterator<[string, string]>;
@@ -200,9 +211,7 @@ export function filterToQuery(filter: VideoFilter): string {
 }
 
 /** Keeps only recognized filter keys, coerced to strings, for router search state. */
-export function normalizeSearch(
-  search: Record<string, unknown>,
-): Record<string, string> {
+export function normalizeSearch(search: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(search)) {
     if (!FILTER_KEYS.has(key) || key === "limit" || key === "offset") continue;

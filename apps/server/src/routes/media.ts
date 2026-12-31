@@ -131,7 +131,9 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
   app.get("/api/media/files/:id/stream", async (c) => {
     const fileId = idParam(c);
     const row = ctx.db
-      .prepare("SELECT f.*, v.deleted_at FROM files f JOIN videos v ON v.id = f.video_id WHERE f.id = ?")
+      .prepare(
+        "SELECT f.*, v.deleted_at FROM files f JOIN videos v ON v.id = f.video_id WHERE f.id = ?",
+      )
       .get(fileId) as any;
     if (!row || row.deleted_at) throw notFound("File not found");
     const roots = listRoots(ctx.db);
@@ -146,7 +148,8 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
     }
     if (!stat.isFile()) throw notFound("File is missing from disk");
     const total = stat.size;
-    const contentType = EXT_MIME[path.extname(row.path).toLowerCase()] ?? "application/octet-stream";
+    const contentType =
+      EXT_MIME[path.extname(row.path).toLowerCase()] ?? "application/octet-stream";
     const baseHeaders: Record<string, string> = {
       "Content-Type": contentType,
       "Accept-Ranges": "bytes",
@@ -197,14 +200,15 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
         });
       } catch (err: any) {
         const status = typeof err?.status === "number" ? err.status : 500;
-        if (status >= 500) ctx.log.warn(`HLS generation failed for video ${videoId}: ${err?.message ?? err}`);
+        if (status >= 500)
+          ctx.log.warn(`HLS generation failed for video ${videoId}: ${err?.message ?? err}`);
         throw httpError(status, err?.message ?? "Failed to prepare playback");
       }
     }
 
     if (!/^seg-\d{5}\.ts$/.test(name)) throw notFound("Segment not found");
     const pf = getPrimaryFile(ctx.db, videoId);
-    if (!pf || !pf.file) {
+    if (!pf?.file) {
       throw httpError(404, "No playable file is present for this video");
     }
     const { transcode } = chooseStrategy(pf.video);

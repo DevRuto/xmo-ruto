@@ -1,0 +1,169 @@
+import {
+  type CollectionDetail,
+  type CollectionDto,
+  type CreatorDto,
+  filterToQuery,
+  type HealthDto,
+  type JobDto,
+  type LibraryRootDto,
+  type MarkerDto,
+  type PlaybackInfo,
+  type SavedFilterDto,
+  type SettingsDto,
+  type SimilarVideo,
+  type TagDto,
+  type VideoDetail,
+  type VideoFilter,
+  type VideoListResult,
+} from "@xmo/shared";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new ApiError(0, "Network error — is the server running?");
+  }
+  const text = await res.text();
+  let data: any = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) {
+    const message =
+      data && typeof data === "object" && typeof data.error === "string"
+        ? data.error
+        : `Request failed (${res.status})`;
+    throw new ApiError(res.status, message);
+  }
+  return data as T;
+}
+
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
+}
+
+export interface VideoPatchBody {
+  title?: string;
+  details?: string;
+  recordedAt?: string | null;
+  rating?: number;
+  favorite?: boolean;
+  tagIds?: number[];
+  creatorIds?: number[];
+}
+
+export interface BulkBody {
+  ids: number[];
+  addTagIds?: number[];
+  removeTagIds?: number[];
+  addCollectionId?: number;
+  removeCollectionId?: number;
+  rating?: number;
+  favorite?: boolean;
+}
+
+export const api = {
+  health: () => request<HealthDto>("/api/health"),
+  settings: () => request<SettingsDto>("/api/settings"),
+  updateSettings: (patch: Partial<SettingsDto>) =>
+    request<SettingsDto>("/api/settings", jsonInit("PATCH", patch)),
+
+  videos: (filter: VideoFilter) => request<VideoListResult>(`/api/videos?${filterToQuery(filter)}`),
+  video: (id: number) => request<VideoDetail>(`/api/videos/${id}`),
+  patchVideo: (id: number, patch: VideoPatchBody) =>
+    request<VideoDetail>(`/api/videos/${id}`, jsonInit("PATCH", patch)),
+  deleteVideo: (id: number) => request<{ ok: boolean }>(`/api/videos/${id}`, { method: "DELETE" }),
+  bulk: (body: BulkBody) =>
+    request<{ updated: number }>("/api/videos/bulk", jsonInit("POST", body)),
+  progress: (id: number, body: { positionMs: number; completed?: boolean }) =>
+    request<VideoDetail>(`/api/videos/${id}/progress`, jsonInit("POST", body)),
+  played: (id: number) => request<VideoDetail>(`/api/videos/${id}/played`, { method: "POST" }),
+  reparse: (id: number) => request<VideoDetail>(`/api/videos/${id}/reparse`, { method: "POST" }),
+  similar: (id: number) => request<{ items: SimilarVideo[] }>(`/api/videos/${id}/similar`),
+  playback: (id: number) => request<PlaybackInfo>(`/api/videos/${id}/playback`),
+
+  createMarker: (
+    videoId: number,
+    body: { startMs: number; endMs?: number | null; title?: string; tagId?: number | null },
+  ) => request<MarkerDto>(`/api/videos/${videoId}/markers`, jsonInit("POST", body)),
+  patchMarker: (
+    id: number,
+    body: { startMs?: number; endMs?: number | null; title?: string; tagId?: number | null },
+  ) => request<MarkerDto>(`/api/markers/${id}`, jsonInit("PATCH", body)),
+  deleteMarker: (id: number) =>
+    request<{ ok: boolean }>(`/api/markers/${id}`, { method: "DELETE" }),
+
+  tags: () => request<TagDto[]>("/api/tags"),
+  createTag: (body: { name: string; color?: string | null; description?: string }) =>
+    request<TagDto>("/api/tags", jsonInit("POST", body)),
+  patchTag: (
+    id: number,
+    body: { name?: string; color?: string | null; description?: string; mergeIntoId?: number },
+  ) => request<TagDto | { ok: boolean }>(`/api/tags/${id}`, jsonInit("PATCH", body)),
+  deleteTag: (id: number) => request<{ ok: boolean }>(`/api/tags/${id}`, { method: "DELETE" }),
+
+  creators: () => request<CreatorDto[]>("/api/creators"),
+  createCreator: (body: { name: string; description?: string }) =>
+    request<CreatorDto>("/api/creators", jsonInit("POST", body)),
+  patchCreator: (id: number, body: { name?: string; description?: string }) =>
+    request<CreatorDto>(`/api/creators/${id}`, jsonInit("PATCH", body)),
+  deleteCreator: (id: number) =>
+    request<{ ok: boolean }>(`/api/creators/${id}`, { method: "DELETE" }),
+
+  collections: () => request<CollectionDto[]>("/api/collections"),
+  collection: (id: number) => request<CollectionDetail>(`/api/collections/${id}`),
+  createCollection: (body: { name: string; description?: string }) =>
+    request<CollectionDto>("/api/collections", jsonInit("POST", body)),
+  patchCollection: (id: number, body: { name?: string; description?: string }) =>
+    request<CollectionDto>(`/api/collections/${id}`, jsonInit("PATCH", body)),
+  deleteCollection: (id: number) =>
+    request<{ ok: boolean }>(`/api/collections/${id}`, { method: "DELETE" }),
+  addCollectionVideos: (id: number, videoIds: number[]) =>
+    request<{ added: number }>(`/api/collections/${id}/videos`, jsonInit("POST", { videoIds })),
+  removeCollectionVideo: (id: number, videoId: number) =>
+    request<{ ok: boolean }>(`/api/collections/${id}/videos/${videoId}`, { method: "DELETE" }),
+  reorderCollection: (id: number, videoIds: number[]) =>
+    request<{ ok: boolean }>(`/api/collections/${id}/order`, jsonInit("PATCH", { videoIds })),
+
+  savedFilters: () => request<SavedFilterDto[]>("/api/saved-filters"),
+  createSavedFilter: (body: { name: string; filter: Record<string, string> }) =>
+    request<SavedFilterDto>("/api/saved-filters", jsonInit("POST", body)),
+  patchSavedFilter: (id: number, body: { name?: string; filter?: Record<string, string> }) =>
+    request<SavedFilterDto>(`/api/saved-filters/${id}`, jsonInit("PATCH", body)),
+  deleteSavedFilter: (id: number) =>
+    request<{ ok: boolean }>(`/api/saved-filters/${id}`, { method: "DELETE" }),
+
+  roots: () => request<LibraryRootDto[]>("/api/library/roots"),
+  addRoot: (body: { path: string; name?: string }) =>
+    request<LibraryRootDto>("/api/library/roots", jsonInit("POST", body)),
+  patchRoot: (id: number, body: { name?: string; scanEnabled?: boolean }) =>
+    request<LibraryRootDto>(`/api/library/roots/${id}`, jsonInit("PATCH", body)),
+  deleteRoot: (id: number) =>
+    request<{ ok: boolean }>(`/api/library/roots/${id}`, { method: "DELETE" }),
+  scan: (body?: { rootId?: number }) =>
+    request<JobDto>("/api/library/scan", jsonInit("POST", body ?? {})),
+  maintenance: (task: "thumbs" | "sprites" | "clean") =>
+    request<JobDto>("/api/library/maintenance", jsonInit("POST", { task })),
+
+  jobs: (limit = 20) => request<JobDto[]>(`/api/jobs?limit=${limit}`),
+  cancelJob: (id: number) => request<JobDto>(`/api/jobs/${id}/cancel`, { method: "POST" }),
+};

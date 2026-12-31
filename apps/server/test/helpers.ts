@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createApp } from "../src/app";
 import { type AppContext, bootstrap } from "../src/bootstrap";
 import { loadConfig } from "../src/config";
 import { silentLogger } from "../src/log";
-import { createApp } from "../src/app";
 
 export interface TestEnv {
   ctx: AppContext;
@@ -98,7 +98,11 @@ export function createTestEnv(prefix = "xmo-test-"): TestEnv {
     req,
     json,
     async scan() {
-      await json("/api/library/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      await json("/api/library/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
       await ctx.jobs.idle();
     },
     async cleanup() {

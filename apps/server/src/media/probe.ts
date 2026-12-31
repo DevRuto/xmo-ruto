@@ -61,7 +61,19 @@ const EXT_CONTAINER: Record<string, string> = {
   ".vob": "mpeg",
 };
 
-const CONTAINER_PRIORITY = ["matroska", "webm", "mp4", "mov", "avi", "mpegts", "flv", "asf", "ogg", "mpeg", "3gp"];
+const CONTAINER_PRIORITY = [
+  "matroska",
+  "webm",
+  "mp4",
+  "mov",
+  "avi",
+  "mpegts",
+  "flv",
+  "asf",
+  "ogg",
+  "mpeg",
+  "3gp",
+];
 
 function resolveContainer(fileName: string | undefined, formatName: string): string | null {
   if (fileName) {

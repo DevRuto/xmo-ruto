@@ -1,0 +1,78 @@
+import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { normalizeSearch } from "@xmo/shared";
+import { AppShell } from "./components/AppShell";
+import { CollectionPage } from "./pages/CollectionPage";
+import { CollectionsPage } from "./pages/CollectionsPage";
+import { CreatorsPage } from "./pages/CreatorsPage";
+import { LibraryPage } from "./pages/LibraryPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { TagsPage } from "./pages/TagsPage";
+import { VideoPage } from "./pages/VideoPage";
+
+const rootRoute = createRootRoute({
+  component: AppShell,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  validateSearch: (search: Record<string, unknown>) => normalizeSearch(search),
+  component: LibraryPage,
+});
+
+const videoRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/videos/$id",
+  component: VideoPage,
+});
+
+const tagsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tags",
+  component: TagsPage,
+});
+
+const creatorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/creators",
+  component: CreatorsPage,
+});
+
+const collectionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/collections",
+  component: CollectionsPage,
+});
+
+const collectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/collections/$id",
+  component: CollectionPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  videoRoute,
+  tagsRoute,
+  creatorsRoute,
+  collectionsRoute,
+  collectionRoute,
+  settingsRoute,
+]);
+
+export const router = createRouter({
+  routeTree,
+  defaultPreload: "intent",
+});
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

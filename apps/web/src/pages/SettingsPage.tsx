@@ -1,0 +1,568 @@
+import { useQueryClient } from "@tanstack/react-query";
+import type { JobDto, LibraryRootDto } from "@xmo/shared";
+import {
+  Activity,
+  CheckCircle2,
+  CircleAlert,
+  FolderOpen,
+  FolderPlus,
+  RefreshCw,
+  Server,
+  Trash2,
+  Wrench,
+  X,
+  XCircle,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Badge, Button, ConfirmDialog, Input, ProgressBar, Spinner } from "../components/ui";
+import { api } from "../lib/api";
+import { useEventsState } from "../lib/events";
+import { errorMessage, formatRelative } from "../lib/format";
+import { useHealth, useJobs, useRoots, useSettings } from "../lib/queries";
+
+const JOB_LABELS: Record<string, string> = {
+  scan: "Library scan",
+  "thumbs-backfill": "Rebuild thumbnails",
+  "sprites-backfill": "Rebuild scrub previews",
+  clean: "Clean caches",
+};
+
+const JOB_STATUS_STYLES: Record<string, string> = {
+  done: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+  running: "border-indigo-500/30 bg-indigo-500/10 text-indigo-300",
+  queued: "border-zinc-500/30 bg-zinc-500/10 text-zinc-300",
+  error: "border-red-500/30 bg-red-500/10 text-red-300",
+  cancelled: "border-zinc-500/30 bg-zinc-500/10 text-zinc-400",
+};
+
+function StatusDot({ ok }: { ok: boolean }) {
+  return ok ? (
+    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+  ) : (
+    <XCircle className="h-4 w-4 text-red-400" />
+  );
+}
+
+export function SettingsPage() {
+  const qc = useQueryClient();
+  const { activeJob } = useEventsState();
+  const { data: health } = useHealth();
+  const { data: roots = [] } = useRoots();
+  const { data: settings } = useSettings();
+  const { data: jobs = [] } = useJobs(30);
+
+  const [newPath, setNewPath] = useState("");
+  const [newName, setNewName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [scanBusy, setScanBusy] = useState<number | "all" | null>(null);
+  const [removing, setRemoving] = useState<LibraryRootDto | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [maintenanceBusy, setMaintenanceBusy] = useState<string | null>(null);
+  const [budget, setBudget] = useState("");
+  const [budgetNote, setBudgetNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settings) setBudget(String(settings.cacheBudgetMb));
+  }, [settings?.cacheBudgetMb]);
+
+  const refreshJobs = () => {
+    void qc.invalidateQueries({ queryKey: ["jobs"] });
+  };
+
+  const addRoot = async () => {
+    const trimmedPath = newPath.trim();
+    if (!trimmedPath || adding) return;
+    setAdding(true);
+    setAddError(null);
+    try {
+      await api.addRoot({ path: trimmedPath, name: newName.trim() || undefined });
+      setNewPath("");
+      setNewName("");
+      void qc.invalidateQueries({ queryKey: ["roots"] });
+      refreshJobs();
+    } catch (err) {
+      setAddError(errorMessage(err));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const startScan = async (rootId?: number) => {
+    setActionError(null);
+    setScanBusy(rootId ?? "all");
+    try {
+      await api.scan(rootId !== undefined ? { rootId } : undefined);
+      refreshJobs();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    } finally {
+      setScanBusy(null);
+    }
+  };
+
+  const confirmRemoveRoot = async () => {
+    if (!removing) return;
+    setRemoveBusy(true);
+    setActionError(null);
+    try {
+      await api.deleteRoot(removing.id);
+      setRemoving(null);
+      void qc.invalidateQueries({ queryKey: ["roots"] });
+      void qc.invalidateQueries({ queryKey: ["videos"] });
+      void qc.invalidateQueries({ queryKey: ["video"] });
+      refreshJobs();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
+  const runMaintenance = async (task: "thumbs" | "sprites" | "clean") => {
+    setActionError(null);
+    setMaintenanceBusy(task);
+    try {
+      await api.maintenance(task);
+      refreshJobs();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    } finally {
+      setMaintenanceBusy(null);
+    }
+  };
+
+  const patchSettings = async (patch: {
+    watchEnabled?: boolean;
+    autoplay?: boolean;
+    cacheBudgetMb?: number;
+  }) => {
+    setActionError(null);
+    try {
+      await api.updateSettings(patch);
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  };
+
+  const saveBudget = async () => {
+    const value = Number(budget);
+    if (!Number.isFinite(value) || value < 128 || value > 65536) {
+      setBudgetNote("Enter a number between 128 and 65536 MB");
+      return;
+    }
+    if (settings && Math.round(value) === settings.cacheBudgetMb) {
+      setBudgetNote(null);
+      return;
+    }
+    await patchSettings({ cacheBudgetMb: Math.round(value) });
+    setBudgetNote("Saved");
+    window.setTimeout(() => setBudgetNote(null), 2000);
+  };
+
+  const cancelJob = async (job: JobDto) => {
+    try {
+      await api.cancelJob(job.id);
+      refreshJobs();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  };
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20 pt-5">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-white">Settings</h1>
+          <div className="text-xs text-zinc-500">
+            Library folders, background jobs, playback caches and server status.
+          </div>
+        </div>
+
+        {actionError && (
+          <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="flex-1">{actionError}</span>
+            <button type="button" onClick={() => setActionError(null)} aria-label="Dismiss">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {activeJob && (
+          <div className="card space-y-2 p-4">
+            <div className="flex items-center gap-2 text-sm">
+              <Spinner className="h-4 w-4 text-indigo-300" />
+              <span className="font-medium text-zinc-100">
+                {JOB_LABELS[activeJob.type] ?? activeJob.type}
+              </span>
+              <span className="text-xs text-zinc-500">{Math.round(activeJob.progress * 100)}%</span>
+              <span className="flex-1" />
+              <Button variant="ghost" size="sm" onClick={() => void cancelJob(activeJob)}>
+                Cancel
+              </Button>
+            </div>
+            <ProgressBar value={activeJob.progress} />
+            <div className="text-xs text-zinc-400">{activeJob.message}</div>
+          </div>
+        )}
+
+        {/* Server status */}
+        <section className="card p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Server className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Server</h2>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                <StatusDot ok={Boolean(health?.ffmpeg.available)} /> FFmpeg
+              </div>
+              <div className="truncate text-xs text-zinc-300" title={health?.ffmpeg.version ?? ""}>
+                {health?.ffmpeg.available ? (health.ffmpeg.version ?? "available") : "not found"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                <StatusDot ok={Boolean(health?.ffprobe.available)} /> FFprobe
+              </div>
+              <div className="truncate text-xs text-zinc-300" title={health?.ffprobe.version ?? ""}>
+                {health?.ffprobe.available ? (health.ffprobe.version ?? "available") : "not found"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                <Activity className="h-3.5 w-3.5 text-indigo-300" /> Database
+              </div>
+              <div className="text-xs text-zinc-300">
+                SQLite · schema v{health?.dbVersion ?? "?"}
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                xmo-ruto
+              </div>
+              <div className="text-xs text-zinc-300">version {health?.version ?? "0.1.0"}</div>
+            </div>
+          </div>
+          {health && (!health.ffmpeg.available || !health.ffprobe.available) && (
+            <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
+              FFmpeg/FFprobe could not be started. Install FFmpeg and make sure it is on PATH, or
+              set <code className="rounded bg-black/30 px-1">XMO_FFMPEG_PATH</code> and{" "}
+              <code className="rounded bg-black/30 px-1">XMO_FFPROBE_PATH</code> when launching the
+              server.
+            </div>
+          )}
+        </section>
+
+        {/* Library folders */}
+        <section className="card p-4">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <FolderOpen className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Library folders</h2>
+            <span className="text-xs text-zinc-500">
+              {roots.length} folder{roots.length === 1 ? "" : "s"}
+            </span>
+            <span className="flex-1" />
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void startScan()}
+              disabled={scanBusy !== null || roots.length === 0}
+            >
+              {scanBusy === "all" ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Scan all
+            </Button>
+          </div>
+
+          <div className="mb-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-[220px] flex-1">
+              <span className="label">Folder path</span>
+              <Input
+                value={newPath}
+                onChange={(event) => setNewPath(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void addRoot();
+                }}
+                placeholder={"E:\\Videos  or  /media/videos"}
+                spellCheck={false}
+              />
+            </div>
+            <div className="w-44">
+              <span className="label">Name (optional)</span>
+              <Input
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void addRoot();
+                }}
+                placeholder="My videos"
+              />
+            </div>
+            <Button
+              variant="primary"
+              onClick={() => void addRoot()}
+              disabled={!newPath.trim() || adding}
+            >
+              {adding ? <Spinner /> : <FolderPlus className="h-4 w-4" />}
+              Add folder
+            </Button>
+          </div>
+          {addError && <div className="mb-3 text-sm text-red-400">{addError}</div>}
+
+          {roots.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs leading-relaxed text-zinc-500">
+              Add folders that contain videos. Folders are scanned recursively and never modified —
+              thumbnails, scrub previews and playback caches live in the data directory. Files can
+              be excluded with a <code className="rounded bg-surface-3 px-1">.xmoignore</code> file
+              at the folder root.
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-line">
+              {roots.map((root) => (
+                <div
+                  key={root.id}
+                  className="flex flex-wrap items-center gap-3 border-b border-line-soft px-3 py-2.5 last:border-b-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-zinc-100">
+                        {root.name}
+                      </span>
+                      {root.videoCount ? (
+                        <Badge>
+                          {root.videoCount} file{root.videoCount === 1 ? "" : "s"}
+                        </Badge>
+                      ) : null}
+                      {root.missingCount ? (
+                        <Badge color="#fbbf24">{root.missingCount} missing</Badge>
+                      ) : null}
+                    </div>
+                    <div className="mt-0.5 break-all font-mono text-[11px] text-zinc-500">
+                      {root.path}
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void startScan(root.id)}
+                    disabled={scanBusy !== null}
+                    title="Scan this folder"
+                  >
+                    {scanBusy === root.id ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    Scan
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setRemoving(root)}
+                    title="Remove folder"
+                    aria-label={`Remove ${root.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-zinc-500 hover:text-red-400" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Maintenance */}
+        <section className="card p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Wrench className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Maintenance</h2>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void runMaintenance("thumbs")}
+              disabled={maintenanceBusy !== null}
+            >
+              {maintenanceBusy === "thumbs" && <Spinner />}
+              Rebuild thumbnails
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void runMaintenance("sprites")}
+              disabled={maintenanceBusy !== null}
+            >
+              {maintenanceBusy === "sprites" && <Spinner />}
+              Rebuild scrub previews
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void runMaintenance("clean")}
+              disabled={maintenanceBusy !== null}
+            >
+              {maintenanceBusy === "clean" && <Spinner />}
+              Clean caches
+            </Button>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+            Rebuild jobs only process videos whose thumbnail or scrub preview is missing or failed.
+            Cache cleanup removes unreferenced thumbnails/sprites and enforces the playback cache
+            budget below.
+          </p>
+        </section>
+
+        {/* Preferences */}
+        <section className="card p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Server className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Preferences</h2>
+          </div>
+          <div className="space-y-3">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface-2 p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={settings?.watchEnabled ?? false}
+                onChange={(event) => void patchSettings({ watchEnabled: event.target.checked })}
+              />
+              <span>
+                <span className="block text-sm font-medium text-zinc-100">
+                  Watch folders for changes
+                </span>
+                <span className="block text-xs text-zinc-500">
+                  Automatically rescan a few seconds after files are added, changed or removed.
+                  Manual scans always work.
+                </span>
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface-2 p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={settings?.autoplay ?? false}
+                onChange={(event) => void patchSettings({ autoplay: event.target.checked })}
+              />
+              <span>
+                <span className="block text-sm font-medium text-zinc-100">Autoplay videos</span>
+                <span className="block text-xs text-zinc-500">
+                  Start playback automatically when opening a video page (browsers may still block
+                  unmuted autoplay).
+                </span>
+              </span>
+            </label>
+            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface-2 p-3">
+              <div>
+                <span className="label">Playback cache budget (MB)</span>
+                <Input
+                  type="number"
+                  min={128}
+                  max={65536}
+                  value={budget}
+                  onChange={(event) => setBudget(event.target.value)}
+                  onBlur={() => void saveBudget()}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  className="w-44"
+                />
+              </div>
+              {budgetNote && <span className="pb-2 text-xs text-zinc-400">{budgetNote}</span>}
+              <span className="flex-1" />
+              <span className="max-w-md pb-1 text-[11px] leading-relaxed text-zinc-500">
+                Oldest HLS remux/transcode caches are evicted first once this limit is exceeded.
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Jobs */}
+        <section className="card p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <Activity className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Recent jobs</h2>
+          </div>
+          {jobs.length === 0 ? (
+            <div className="py-4 text-center text-xs text-zinc-500">No jobs yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="table-head">
+                  <tr>
+                    <th>Job</th>
+                    <th>Status</th>
+                    <th>Details</th>
+                    <th>Started</th>
+                    <th className="w-16" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.map((job) => (
+                    <tr key={job.id} className="border-b border-line-soft last:border-b-0">
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <span className="font-medium text-zinc-200">
+                          {JOB_LABELS[job.type] ?? job.type}
+                        </span>
+                        <span className="ml-1.5 text-zinc-600">#{job.id}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
+                            JOB_STATUS_STYLES[job.status] ?? JOB_STATUS_STYLES.queued
+                          }`}
+                        >
+                          {job.status}
+                        </span>
+                      </td>
+                      <td className="min-w-[200px] px-3 py-2">
+                        <div className="text-zinc-300">
+                          {job.status === "error" ? job.error || job.message : job.message}
+                        </div>
+                        {job.status === "running" && (
+                          <ProgressBar value={job.progress} className="mt-1.5 max-w-xs" />
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-zinc-500">
+                        {job.startedAt
+                          ? formatRelative(job.startedAt)
+                          : formatRelative(job.createdAt)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {(job.status === "running" || job.status === "queued") && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void cancelJob(job)}
+                            title="Cancel job"
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title="Remove library folder"
+        message={
+          <>
+            Stop scanning <strong className="text-zinc-200">{removing?.name}</strong>? Videos from
+            this folder stay in the catalog but are marked as missing, and none of your files are
+            deleted. Re-add the folder later and rescan to restore them.
+          </>
+        }
+        confirmLabel="Remove folder"
+        danger
+        busy={removeBusy}
+        onConfirm={() => void confirmRemoveRoot()}
+      />
+    </div>
+  );
+}

@@ -55,7 +55,11 @@ export class JobQueue {
     const idx = this.queue.findIndex((item) => item.id === id);
     if (idx >= 0) {
       this.queue.splice(idx, 1);
-      updateJobRow(this.db, id, { status: "cancelled", finishedAt: nowIso(), message: "Cancelled" });
+      updateJobRow(this.db, id, {
+        status: "cancelled",
+        finishedAt: nowIso(),
+        message: "Cancelled",
+      });
       this.publish(id);
       this.resolveIdle();
       return true;

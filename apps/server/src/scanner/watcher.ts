@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { VIDEO_EXTENSIONS } from "@xmo/shared";
 import { type FSWatcher, watch } from "chokidar";
-import { type Db } from "../db/database";
+import type { Db } from "../db/database";
 import { getSettings, listRoots } from "../db/misc";
 import type { JobQueue } from "../jobs/queue";
 import type { Logger } from "../log";

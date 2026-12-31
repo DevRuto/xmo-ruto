@@ -12,5 +12,6 @@ videos/
 Thumbs.db
 test-results/
 playwright-report/
+e2e/screenshots/
 coverage/
 .vite/

@@ -71,11 +71,9 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
       await stream.writeSSE({ event: "message", data: JSON.stringify(hello) });
       unsubscribe = ctx.bus.subscribe((event) => {
         if (closed) return;
-        void stream
-          .writeSSE({ event: "message", data: JSON.stringify(event) })
-          .catch(() => {
-            closed = true;
-          });
+        void stream.writeSSE({ event: "message", data: JSON.stringify(event) }).catch(() => {
+          closed = true;
+        });
       });
       while (!closed) {
         await stream.sleep(15000);
