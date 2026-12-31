@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { spriteFrameAt, type VideoDetail } from "@xmo/shared";
-import type Hls from "hls.js";
 import {
   Maximize,
   Pause,
@@ -41,14 +40,9 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const containerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
-  const [forceHls, setForceHls] = useState(false);
-  const playbackQuery = usePlayback(video.id, forceHls);
+  const playbackQuery = usePlayback(video.id);
   const { data: settings } = useSettings();
   const { muted: globalMuted } = usePrefs();
-
-  useEffect(() => {
-    setForceHls(false);
-  }, [video.id]);
 
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -92,54 +86,20 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
     [video.id, qc],
   );
 
-  // Attach the media source according to the playback strategy.
   useEffect(() => {
     const info = playbackQuery.data;
     const el = videoRef.current;
     if (!info || !el) return;
-    let cancelled = false;
-    let hls: Hls | null = null;
     setError(null);
     setLoading(true);
     setEnded(false);
     endedRef.current = false;
     playedRef.current = false;
 
-    if (info.strategy === "direct" || el.canPlayType("application/vnd.apple.mpegurl")) {
-      el.src = info.url;
-      el.load();
-    } else {
-      void import("hls.js")
-        .then(({ default: HlsCtor }) => {
-          if (cancelled) return;
-          if (!HlsCtor.isSupported()) {
-            setError("HLS playback is not supported in this browser.");
-            setLoading(false);
-            return;
-          }
-          hls = new HlsCtor({ maxBufferLength: 60 });
-          hls.on(HlsCtor.Events.ERROR, (_event, data) => {
-            if (!data.fatal) return;
-            setError(`Playback failed: ${data.details}`);
-            setLoading(false);
-          });
-          hls.loadSource(info.url);
-          hls.attachMedia(el);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setError("Could not load the HLS player.");
-            setLoading(false);
-          }
-        });
-    }
+    el.src = info.url;
+    el.load();
 
     return () => {
-      cancelled = true;
-      if (hls) {
-        hls.destroy();
-        hls = null;
-      }
       el.pause();
       el.removeAttribute("src");
       try {
@@ -182,7 +142,13 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
       const el = videoRef.current;
       if (!el) return;
       const max = durationMs > 0 ? durationMs : ms;
-      const clamped = Math.max(0, Math.min(max, ms));
+      let clamped = Math.max(0, Math.min(max, ms));
+      if (el.seekable.length > 0) {
+        const seekableEndMs = el.seekable.end(el.seekable.length - 1) * 1000;
+        if (seekableEndMs > 0 && clamped > seekableEndMs) {
+          clamped = Math.max(0, Math.min(max, seekableEndMs));
+        }
+      }
       el.currentTime = clamped / 1000;
       setCurrentMs(clamped);
     },
@@ -310,14 +276,16 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const handleLoadedMetadata = () => {
     const el = videoRef.current;
     if (!el) return;
-    const ms = Number.isFinite(el.duration)
-      ? Math.round(el.duration * 1000)
-      : (video.durationMs ?? 0);
+    const mediaMs = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : 0;
+    const ms = Math.max(mediaMs, video.durationMs ?? 0);
     setDurationMs(ms);
     setLoading(false);
-    if (video.resumeMs > 3000 && (!Number.isFinite(el.duration) || video.resumeMs < ms - 5000)) {
-      el.currentTime = video.resumeMs / 1000;
-      setCurrentMs(video.resumeMs);
+    const seekableEndMs =
+      el.seekable.length > 0 ? Math.round(el.seekable.end(el.seekable.length - 1) * 1000) : ms;
+    const resumeMs = video.resumeMs;
+    if (resumeMs > 3000 && resumeMs < (seekableEndMs > 0 ? seekableEndMs : ms) - 5000) {
+      el.currentTime = resumeMs / 1000;
+      setCurrentMs(resumeMs);
       setShowResume(true);
       if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current);
       resumeTimerRef.current = window.setTimeout(() => setShowResume(false), 7000);
@@ -325,6 +293,13 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
     if (settings?.autoplay) {
       void el.play().catch(() => {});
     }
+  };
+
+  const handleDurationChange = () => {
+    const el = videoRef.current;
+    if (!el || !Number.isFinite(el.duration)) return;
+    const mediaMs = Math.round(el.duration * 1000);
+    setDurationMs((current) => Math.max(current, mediaMs, video.durationMs ?? 0));
   };
 
   const handleTimeUpdate = () => {
@@ -372,14 +347,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   };
 
   const handleError = () => {
-    const el = videoRef.current;
-    if (!el?.error) return;
-    if (playbackQuery.data?.strategy === "direct" && !forceHls) {
-      setError(null);
-      setLoading(true);
-      setForceHls(true);
-      return;
-    }
+    if (!videoRef.current?.error) return;
     setError("The video could not be loaded.");
     setLoading(false);
   };
@@ -419,12 +387,8 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
       // ignore
     }
     const time = timeFromClientX(event.clientX);
-    const el = videoRef.current;
-    if (el) {
-      el.currentTime = time / 1000;
-      setCurrentMs(time);
-      persistProgress(false);
-    }
+    seekTo(time);
+    persistProgress(false);
   };
 
   const effectiveDuration = durationMs || video.durationMs || 0;
@@ -461,6 +425,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
         className="h-full w-full object-contain"
         onClick={togglePlay}
         onLoadedMetadata={handleLoadedMetadata}
+        onDurationChange={handleDurationChange}
         onTimeUpdate={handleTimeUpdate}
         onPlay={handlePlay}
         onPlaying={handlePlaying}

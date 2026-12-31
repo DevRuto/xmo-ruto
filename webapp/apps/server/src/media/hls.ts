@@ -82,27 +82,20 @@ export function hlsDirForKey(dataDir: string, key: string): string {
 export function buildPlaybackInfo(
   db: Db,
   videoId: number,
-  opts: { forceHls?: boolean } = {},
+  _opts: { forceHls?: boolean } = {},
 ): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
   if (!pf?.file) return null;
-  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path);
-  if (opts.forceHls) {
-    strategy = "hls";
-    transcode = hlsTranscode(pf.video);
-  }
+  // Temporarily force direct playback for every video; HLS is disabled.
   return {
-    strategy,
-    url:
-      strategy === "direct"
-        ? `/api/media/files/${pf.file.id}/stream`
-        : `/api/media/videos/${videoId}/hls/index.m3u8`,
+    strategy: "direct",
+    url: `/api/media/files/${pf.file.id}/stream`,
     container: pf.video.container ?? null,
     videoCodec: pf.video.video_codec ?? null,
     audioCodec: pf.video.audio_codec ?? null,
     durationMs: pf.video.duration_ms === null ? null : Number(pf.video.duration_ms),
     fileId: Number(pf.file.id),
-    transcoded: transcode,
+    transcoded: false,
   };
 }
 
@@ -296,14 +289,34 @@ export async function ensureHlsPlaylist(
   const slot = activeKey(config.dataDir, key);
   let generation = inflight.get(slot);
   if (!generation) {
-    await fs.promises.rm(dir, { recursive: true, force: true });
-    await fs.promises.mkdir(dir, { recursive: true });
-    generation = startGeneration(env, String(pf.file.path), transcode, dir, log);
-    const entry = generation;
+    let resolveReady!: () => void;
+    let rejectReady!: (err: Error) => void;
+    let resolveDone!: () => void;
+    const ready = new Promise<void>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    const entry: HlsGeneration = { ready, done };
     inflight.set(slot, entry);
+    void (async () => {
+      try {
+        await fs.promises.rm(dir, { recursive: true, force: true });
+        await fs.promises.mkdir(dir, { recursive: true });
+        const started = startGeneration(env, String(pf.file.path), transcode, dir, log);
+        started.ready.then(resolveReady, rejectReady);
+        started.done.then(resolveDone);
+      } catch (err) {
+        rejectReady(err instanceof Error ? err : new Error(String(err)));
+        resolveDone();
+      }
+    })();
     void entry.done.finally(() => {
       if (inflight.get(slot) === entry) inflight.delete(slot);
     });
+    generation = entry;
   }
   await generation.ready;
   try {

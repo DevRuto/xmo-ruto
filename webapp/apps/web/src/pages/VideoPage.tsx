@@ -333,7 +333,12 @@ export function VideoPage() {
                       >
                         <div className="h-14 w-24 shrink-0 overflow-hidden rounded-md bg-zinc-900">
                           {thumb && (
-                            <img src={thumb} alt="" className="h-full w-full object-cover" />
+                            <img
+                              src={thumb}
+                              alt=""
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
                           )}
                         </div>
                         <div className="min-w-0">

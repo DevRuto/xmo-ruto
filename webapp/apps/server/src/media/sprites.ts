@@ -52,6 +52,8 @@ export async function generateSprites(
     "libwebp",
     "-quality",
     "72",
+    "-compression_level",
+    "6",
     path.join(tmpDir, "sprite-%03d.webp"),
   ];
 

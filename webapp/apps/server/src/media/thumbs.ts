@@ -29,7 +29,7 @@ export async function generateThumb(
     "-quality",
     "80",
     "-compression_level",
-    "4",
+    "6",
     tmp,
   );
   try {

@@ -265,7 +265,14 @@ export function CollectionPage() {
                     params={{ id: String(video.id) }}
                     className="h-12 w-20 shrink-0 overflow-hidden rounded-md bg-zinc-900"
                   >
-                    {thumb && <img src={thumb} alt="" className="h-full w-full object-cover" />}
+                    {thumb && (
+                      <img
+                        src={thumb}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                   </Link>
                   <div className="min-w-0 flex-1">
                     <Link
