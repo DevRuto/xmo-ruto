@@ -3,6 +3,9 @@ services:
     build: .
     image: xmo-ruto:prod
     container_name: xmo-ruto
+    # Keep uid 1000 (owner of the /data volume) but use the host media group
+    # (apps, gid 1002) so Misaka writes inherit the host directory's group.
+    user: "1000:1002"
     ports:
       - "8099:8420"
     volumes:
