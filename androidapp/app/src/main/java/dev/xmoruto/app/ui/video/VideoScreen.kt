@@ -1,8 +1,13 @@
 package dev.xmoruto.app.ui.video
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,13 +26,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -49,13 +58,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -131,153 +142,220 @@ fun VideoScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playerHandle = remember(videoId) { PlayerHandle() }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
 
-    Column(modifier = Modifier.fillMaxSize().background(Surface0)) {
-        VideoTopBar(
-            title = state.video?.title.orEmpty(),
-            saving = state.saving,
-            deleting = state.deleting,
-            canDelete = state.video != null,
-            onBack = onBack,
-            onDelete = {
-                viewModel.dismissActionError()
-                showDelete = true
-            },
-        )
+    val playerSession = rememberPlayerSession(
+        url = state.playbackUrl,
+        startPositionMs = state.video?.resumeMs ?: 0L,
+        muted = mutePlayback,
+        handle = playerHandle,
+        onStarted = viewModel::onPlaybackStarted,
+        onProgress = { position -> viewModel.saveProgress(position) },
+        onCompleted = { viewModel.saveProgress(state.video?.durationMs ?: 0L, completed = true) },
+        onFinalPosition = { position -> viewModel.saveProgressDetached(position) },
+    )
 
-        val video = state.video
-        val playbackError = state.playbackError
-        val loadError = state.error
-        when {
-            state.loading && video == null -> LoadingPane()
-            video == null -> Column(modifier = Modifier.padding(20.dp)) {
-                if (loadError != null) {
-                    ErrorBanner(message = loadError, onRetry = { viewModel.load() })
-                    Spacer(Modifier.height(12.dp))
-                }
-                EmptyState(
-                    icon = Icons.Rounded.CloudOff,
-                    title = "Video not available",
-                    description = loadError ?: "It may have been removed from the catalog.",
-                    actionLabel = "Back",
-                    onAction = onBack,
+    fun rotateVideo() {
+        val act = activity ?: return
+        val isLandscape = act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        act.requestedOrientation = if (isLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    DisposableEffect(fullscreen, activity) {
+        if (activity == null || !fullscreen) {
+            onDispose {}
+        } else {
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val previousOrientation = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                activity.requestedOrientation = previousOrientation
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
+    Box(modifier = Modifier.fillMaxSize().background(Surface0)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!fullscreen) {
+                VideoTopBar(
+                    title = state.video?.title.orEmpty(),
+                    saving = state.saving,
+                    deleting = state.deleting,
+                    canDelete = state.video != null,
+                    onBack = onBack,
+                    onDelete = {
+                        viewModel.dismissActionError()
+                        showDelete = true
+                    },
                 )
             }
-            else -> {
-                val primaryFile = video.files.firstOrNull { it.isPrimary } ?: video.files.firstOrNull()
-                LazyColumn(
+
+            val video = state.video
+            val playbackError = state.playbackError
+            val loadError = state.error
+            when {
+                state.loading && video == null -> LoadingPane()
+                video == null -> Column(modifier = Modifier.padding(20.dp)) {
+                    if (loadError != null) {
+                        ErrorBanner(message = loadError, onRetry = { viewModel.load() })
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    EmptyState(
+                        icon = Icons.Rounded.CloudOff,
+                        title = "Video not available",
+                        description = loadError ?: "It may have been removed from the catalog.",
+                        actionLabel = "Back",
+                        onAction = onBack,
+                    )
+                }
+                else -> {
+                    val primaryFile = video.files.firstOrNull { it.isPrimary } ?: video.files.firstOrNull()
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 34.dp),
+                    ) {
+                        item(key = "player") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .background(Color.Black),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (playerSession != null && !fullscreen) {
+                                    PlayerViewport(
+                                        session = playerSession,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    FullscreenButton(
+                                        onClick = { fullscreen = true },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(10.dp),
+                                    )
+                                } else if (playerSession == null) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(16.dp),
+                                    ) {
+                                        if (playbackError != null) {
+                                            Icon(
+                                                Icons.Rounded.CloudOff,
+                                                contentDescription = null,
+                                                tint = AmberLight,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                text = playbackError,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextMuted,
+                                                textAlign = TextAlign.Center,
+                                            )
+                                        } else {
+                                            CircularProgressIndicator(
+                                                color = Amber,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(28.dp),
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                text = "Preparing playback…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "info") {
+                            VideoInfoSection(
+                                state = state,
+                                playerHandle = playerHandle,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onSetRating = viewModel::setRating,
+                                onMarkPlayed = viewModel::markPlayed,
+                            )
+                        }
+
+                        item(key = "details") {
+                            DetailsSection(
+                                video = video,
+                                primaryFile = primaryFile,
+                            )
+                        }
+
+                        if (state.similar.isNotEmpty()) {
+                            item(key = "similar") {
+                                Column(modifier = Modifier.fillMaxWidth().padding(top = 26.dp)) {
+                                    Kicker("MORE LIKE THIS", modifier = Modifier.padding(horizontal = 20.dp))
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        text = "Similar",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = Ink,
+                                        modifier = Modifier.padding(horizontal = 20.dp),
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 20.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(state.similar, key = { it.id }) { item ->
+                                            VideoCard(
+                                                video = item,
+                                                baseUrl = baseUrl,
+                                                blurPreviews = blurPreviews,
+                                                onClick = { onOpenVideo(item.id) },
+                                                modifier = Modifier.width(232.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (fullscreen && playerSession != null) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                PlayerViewport(
+                    session = playerSession,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 34.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "player") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 4.dp)
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.Black)
-                                .border(1.dp, Line, RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val playbackUrl = state.playbackUrl
-                            if (playbackUrl != null) {
-                                PlayerSurface(
-                                    url = playbackUrl,
-                                    startPositionMs = video.resumeMs,
-                                    muted = mutePlayback,
-                                    handle = playerHandle,
-                                    onStarted = viewModel::onPlaybackStarted,
-                                    onProgress = { position -> viewModel.saveProgress(position) },
-                                    onCompleted = {
-                                        viewModel.saveProgress(video.durationMs ?: 0L, completed = true)
-                                    },
-                                    onFinalPosition = { position -> viewModel.saveProgressDetached(position) },
-                                )
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(16.dp),
-                                ) {
-                                    if (playbackError != null) {
-                                        Icon(
-                                            Icons.Rounded.CloudOff,
-                                            contentDescription = null,
-                                            tint = AmberLight,
-                                            modifier = Modifier.size(30.dp),
-                                        )
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = playbackError,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextMuted,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    } else {
-                                        CircularProgressIndicator(
-                                            color = Amber,
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(28.dp),
-                                        )
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(
-                                            text = "Preparing playback…",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextMuted,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "info") {
-                        VideoInfoSection(
-                            state = state,
-                            playerHandle = playerHandle,
-                            onToggleFavorite = viewModel::toggleFavorite,
-                            onSetRating = viewModel::setRating,
-                            onMarkPlayed = viewModel::markPlayed,
-                        )
-                    }
-
-                    item(key = "details") {
-                        DetailsSection(
-                            video = video,
-                            primaryFile = primaryFile,
-                        )
-                    }
-
-                    if (state.similar.isNotEmpty()) {
-                        item(key = "similar") {
-                            Column(modifier = Modifier.fillMaxWidth().padding(top = 26.dp)) {
-                                Kicker("MORE LIKE THIS", modifier = Modifier.padding(horizontal = 20.dp))
-                                Spacer(Modifier.height(5.dp))
-                                Text(
-                                    text = "Similar",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = Ink,
-                                    modifier = Modifier.padding(horizontal = 20.dp),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(state.similar, key = { it.id }) { item ->
-                                        VideoCard(
-                                            video = item,
-                                            baseUrl = baseUrl,
-                                            blurPreviews = blurPreviews,
-                                            onClick = { onOpenVideo(item.id) },
-                                            modifier = Modifier.width(232.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    PlayerOverlayButton(
+                        icon = Icons.Rounded.ScreenRotation,
+                        contentDescription = "Rotate video",
+                        onClick = { rotateVideo() },
+                    )
+                    PlayerOverlayButton(
+                        icon = Icons.Rounded.FullscreenExit,
+                        contentDescription = "Exit fullscreen",
+                        onClick = { fullscreen = false },
+                    )
                 }
             }
         }
@@ -384,10 +462,21 @@ private fun VideoTopBar(
     }
 }
 
+private class PlayerSession(val player: ExoPlayer) {
+    var errorMessage by mutableStateOf<String?>(null)
+    var attachedView: PlayerView? = null
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun PlayerSurface(
-    url: String,
+private fun rememberPlayerSession(
+    url: String?,
     startPositionMs: Long,
     muted: Boolean,
     handle: PlayerHandle,
@@ -395,7 +484,7 @@ private fun PlayerSurface(
     onProgress: (Long) -> Unit,
     onCompleted: () -> Unit,
     onFinalPosition: (Long) -> Unit,
-) {
+): PlayerSession? {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnStarted by rememberUpdatedState(onStarted)
@@ -403,82 +492,90 @@ private fun PlayerSurface(
     val currentOnCompleted by rememberUpdatedState(onCompleted)
     val currentOnFinalPosition by rememberUpdatedState(onFinalPosition)
     val player = remember(url) {
-        val container = (context.applicationContext as XmoApplication).container
-        val dataSourceFactory = OkHttpDataSource.Factory(container.mediaClient)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
+        url?.let {
+            val container = (context.applicationContext as XmoApplication).container
+            val dataSourceFactory = OkHttpDataSource.Factory(container.mediaClient)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build()
+        }
     }
-    var errorMessage by remember(url) { mutableStateOf<String?>(null) }
+    val session = remember(player) { player?.let { PlayerSession(it) } }
 
     DisposableEffect(url, player) {
-        var ended = false
-        var startedReported = false
-        var resumeApplied = false
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_READY -> {
-                        if (!resumeApplied) {
-                            resumeApplied = true
-                            val duration = player.duration
-                            if (startPositionMs > 1000 && (duration <= 0 || startPositionMs < duration - 3000)) {
-                                player.seekTo(startPositionMs)
+        val activePlayer = player
+        if (url == null || activePlayer == null || session == null) {
+            onDispose {}
+        } else {
+            var ended = false
+            var startedReported = false
+            var resumeApplied = false
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_READY -> {
+                            if (!resumeApplied) {
+                                resumeApplied = true
+                                val duration = activePlayer.duration
+                                if (startPositionMs > 1000 && (duration <= 0 || startPositionMs < duration - 3000)) {
+                                    activePlayer.seekTo(startPositionMs)
+                                }
+                                activePlayer.playWhenReady = true
                             }
-                            player.playWhenReady = true
                         }
+                        Player.STATE_ENDED -> {
+                            ended = true
+                            currentOnCompleted()
+                        }
+                        else -> Unit
                     }
-                    Player.STATE_ENDED -> {
-                        ended = true
-                        currentOnCompleted()
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) {
+                        if (!startedReported) {
+                            startedReported = true
+                            currentOnStarted()
+                        }
+                    } else if (!ended) {
+                        val position = activePlayer.currentPosition
+                        if (position > 500) currentOnProgress(position)
                     }
-                    else -> Unit
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    session.errorMessage = error.message ?: error.errorCodeName
                 }
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) {
-                    if (!startedReported) {
-                        startedReported = true
-                        currentOnStarted()
-                    }
-                } else if (!ended) {
-                    val position = player.currentPosition
-                    if (position > 500) currentOnProgress(position)
-                }
+            activePlayer.volume = if (muted) 0f else 1f
+            activePlayer.addListener(listener)
+            activePlayer.setMediaItem(MediaItem.fromUri(url))
+            activePlayer.prepare()
+
+            handle.currentPositionMs = { activePlayer.currentPosition.coerceAtLeast(0L) }
+            handle.seekToMs = { target ->
+                activePlayer.seekTo(target.coerceAtLeast(0L))
+                activePlayer.playWhenReady = true
             }
 
-            override fun onPlayerError(error: PlaybackException) {
-                errorMessage = error.message ?: error.errorCodeName
+            onDispose {
+                handle.currentPositionMs = { 0L }
+                handle.seekToMs = {}
+                val position = activePlayer.currentPosition
+                activePlayer.removeListener(listener)
+                activePlayer.release()
+                if (!ended && position > 500) currentOnFinalPosition(position)
             }
-        }
-
-        player.volume = if (muted) 0f else 1f
-        player.addListener(listener)
-        player.setMediaItem(MediaItem.fromUri(url))
-        player.prepare()
-
-        handle.currentPositionMs = { player.currentPosition.coerceAtLeast(0L) }
-        handle.seekToMs = { target ->
-            player.seekTo(target.coerceAtLeast(0L))
-            player.playWhenReady = true
-        }
-
-        onDispose {
-            handle.currentPositionMs = { 0L }
-            handle.seekToMs = {}
-            val position = player.currentPosition
-            player.removeListener(listener)
-            player.release()
-            if (!ended && position > 500) currentOnFinalPosition(position)
         }
     }
 
     LaunchedEffect(player, muted) {
-        player.volume = if (muted) 0f else 1f
+        if (player != null) player.volume = if (muted) 0f else 1f
     }
 
     LaunchedEffect(player) {
+        if (player == null) return@LaunchedEffect
         while (isActive) {
             delay(5000)
             if (player.isPlaying && player.currentPosition > 500) {
@@ -488,28 +585,51 @@ private fun PlayerSurface(
     }
 
     DisposableEffect(lifecycleOwner, player) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+        val activePlayer = player
+        if (activePlayer == null) {
+            onDispose {}
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) activePlayer.pause()
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    return session
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun PlayerViewport(
+    session: PlayerSession,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = true
+                    keepScreenOn = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setKeepContentOnPlayerReset(true)
                 }
             },
             update = { view ->
-                if (view.player !== player) view.player = player
+                session.attachedView = view
+                if (view.player !== session.player) view.player = session.player
+            },
+            onRelease = { view ->
+                if (session.attachedView === view) {
+                    session.attachedView = null
+                    if (view.player === session.player) view.player = null
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )
 
+        val errorMessage = session.errorMessage
         if (errorMessage != null) {
             Box(
                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f)),
@@ -524,7 +644,7 @@ private fun PlayerSurface(
                     Text("Playback failed", style = MaterialTheme.typography.titleSmall, color = Ink)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = errorMessage.orEmpty(),
+                        text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                         textAlign = TextAlign.Center,
@@ -534,6 +654,47 @@ private fun PlayerSurface(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FullscreenButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(38.dp)
+            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+    ) {
+        Icon(
+            Icons.Rounded.Fullscreen,
+            contentDescription = "Fullscreen",
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerOverlayButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(42.dp)
+            .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
