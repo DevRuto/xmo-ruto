@@ -70,7 +70,7 @@ class LibraryViewModel(
     }
 
     fun setQuery(query: String) {
-        val next = _state.value.filter.copy(q = query.trim().takeIf { it.isNotEmpty() }, offset = 0)
+        val next = _state.value.filter.copy(q = query.takeIf { it.isNotEmpty() }, offset = 0)
         _state.update { it.copy(filter = next) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
