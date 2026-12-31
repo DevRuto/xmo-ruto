@@ -24,7 +24,7 @@ export interface HandlerDeps {
   bus: EventBus;
 }
 
-const PROBE_CONCURRENCY = 2;
+const PROBE_CONCURRENCY = 5;
 const PREVIEW_CONCURRENCY = 5;
 
 async function runPool<T>(
