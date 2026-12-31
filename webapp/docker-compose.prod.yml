@@ -1,0 +1,21 @@
+services:
+  xmo-ruto:
+    build: .
+    image: xmo-ruto:prod
+    container_name: xmo-ruto
+    ports:
+      - "8099:8420"
+    volumes:
+      - xmo-data:/data
+      - /home/apps/media-b2/media/private:/media/library:rslave
+    environment:
+      XMO_DATA_DIR: /data
+      XMO_HOST: 0.0.0.0
+      XMO_PORT: 8420
+      TZ: America/New_York
+      XMO_AUTH_USER: ${XMO_AUTH_USER:-admin}
+      XMO_AUTH_PASSWORD: ${XMO_AUTH_PASSWORD:-ruto}
+    restart: unless-stopped
+
+volumes:
+  xmo-data:
