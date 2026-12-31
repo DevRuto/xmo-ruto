@@ -30,9 +30,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +60,7 @@ import dev.xmoruto.app.ui.components.SectionLabel
 import dev.xmoruto.app.ui.components.VideoCard
 import dev.xmoruto.app.ui.rememberAppViewModel
 import dev.xmoruto.app.ui.theme.Amber
+import dev.xmoruto.app.ui.theme.AmberLight
 import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
@@ -261,17 +266,43 @@ private fun CreatorHero(
         }
         if (creator.description.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                text = creator.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-            )
+            CreatorDescription(creatorId = creator.id, text = creator.description)
         }
         Spacer(Modifier.height(14.dp))
         SectionLabel("Videos")
         if (error != null) {
             Spacer(Modifier.height(10.dp))
             ErrorBanner(message = error, onRetry = onRetry)
+        }
+    }
+}
+
+@Composable
+private fun CreatorDescription(creatorId: Long, text: String) {
+    var expanded by rememberSaveable(creatorId) { mutableStateOf(false) }
+    var hasOverflow by remember(creatorId) { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextMuted,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded) hasOverflow = result.hasVisualOverflow
+            },
+        )
+        if (hasOverflow) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = if (expanded) "Show less" else "Show more",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AmberLight,
+                )
+            }
         }
     }
 }

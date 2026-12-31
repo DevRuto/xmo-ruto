@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   ConfirmDialog,
+  cn,
   EmptyState,
   Input,
   Modal,
@@ -141,11 +142,7 @@ export function CreatorPage() {
               <div className="mt-2 text-xs text-zinc-500">
                 {count} video{count === 1 ? "" : "s"}
               </div>
-              {creator.description && (
-                <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
-                  {creator.description}
-                </p>
-              )}
+              {creator.description && <CreatorDescription text={creator.description} />}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {videos.length > 0 && (
                   <Link
@@ -239,6 +236,42 @@ export function CreatorPage() {
         busy={busy}
         onConfirm={() => void confirmDelete()}
       />
+    </div>
+  );
+}
+
+function CreatorDescription({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return;
+    const check = () => setCanExpand(element.scrollHeight > element.clientHeight + 1);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  return (
+    <div className="mt-3 max-w-2xl">
+      <p
+        ref={ref}
+        className={cn("text-sm leading-relaxed text-zinc-400", !expanded && "line-clamp-3")}
+      >
+        {text}
+      </p>
+      {canExpand && (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-1 text-xs font-medium text-indigo-300 transition-colors hover:text-indigo-200"
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
     </div>
   );
 }
