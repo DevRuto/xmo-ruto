@@ -1,18 +1,21 @@
 package dev.xmoruto.app
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.xmoruto.app.data.AndroidReleaseDto
+import dev.xmoruto.app.data.ApiException
 import dev.xmoruto.app.data.AuthMode
 import dev.xmoruto.app.data.HealthDto
 import dev.xmoruto.app.util.errorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +64,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val update: StateFlow<UpdateUiState> = _update.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            installEvents.collect { (success, message) ->
+                _update.update {
+                    if (success) it.copy(message = message, error = null)
+                    else it.copy(error = message)
+                }
+            }
+        }
         viewModelScope.launch {
             container.settings.prefs
                 .map { it.baseUrl }
@@ -162,6 +173,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (current.downloading) current.copy(progress = progress) else current
                     }
                 }
+                if (destination.length() != release.sizeBytes) {
+                    throw ApiException(
+                        0,
+                        "The downloaded update is incomplete (${destination.length()} of ${release.sizeBytes} bytes).",
+                    )
+                }
                 _update.update {
                     it.copy(downloading = false, progress = 1f, apkPath = destination.absolutePath)
                 }
@@ -189,16 +206,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+            ).apply {
+                setSize(file.length())
             }
-            context.startActivity(intent)
+            val sessionId = installer.createSession(params)
+            try {
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, file.length()).use { output ->
+                        file.inputStream().use { input ->
+                            input.copyTo(output, DEFAULT_BUFFER_SIZE)
+                        }
+                        session.fsync(output)
+                    }
+                    val resultIntent = Intent(context, ApkInstallReceiver::class.java)
+                    val pending = PendingIntent.getBroadcast(
+                        context,
+                        sessionId,
+                        resultIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                    )
+                    session.commit(pending.intentSender)
+                }
+            } catch (error: Exception) {
+                runCatching { installer.abandonSession(sessionId) }
+                throw error
+            }
+            _update.update { it.copy(message = "Confirm the update in the installer.", error = null) }
         }.onFailure { error ->
             _update.update {
                 it.copy(error = "Could not open the installer: ${error.message ?: "unknown error"}")
             }
+        }
+    }
+
+    companion object {
+        private val installEvents = MutableSharedFlow<Pair<Boolean, String>>(extraBufferCapacity = 8)
+
+        fun reportInstallResult(success: Boolean, message: String) {
+            installEvents.tryEmit(success to message)
         }
     }
 }
