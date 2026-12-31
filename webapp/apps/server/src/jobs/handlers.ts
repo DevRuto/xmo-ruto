@@ -57,12 +57,13 @@ export function registerJobHandlers(deps: HandlerDeps): void {
   jobs.register("ingest", async (ctx, params) => {
     const raw: unknown = params?.videoIds;
     const videoIds = Array.isArray(raw)
-      ? raw.filter((id): id is number => Number.isInteger(id) && id > 0)
+      ? [...new Set(raw.filter((id): id is number => Number.isInteger(id) && id > 0))]
       : [];
     if (videoIds.length === 0) {
       ctx.progress(1, "Imported 0 videos");
       return;
     }
+    ctx.progress(0, `Preparing ${videoIds.length} videos`, []);
 
     const probeTargets: {
       videoId: number;
@@ -73,6 +74,7 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     const previewIds: number[] = [];
     const pathByVideo = new Map<number, string>();
     for (const videoId of videoIds) {
+      ctx.throwIfAborted();
       const pf = getPrimaryFile(db, videoId);
       if (!pf?.file) continue;
       const filePath = String(pf.file.path);
@@ -89,8 +91,12 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     }
 
     const activeFiles = new Set<string>();
+    const activeSuffix = () => (activeFiles.size > 0 ? ` — ${activeFiles.size} active` : "");
+
     let probed = 0;
     let nextProbe = 0;
+    const probeMessage = () =>
+      `Probing new videos ${probed}/${probeTargets.length}${activeSuffix()}`;
     const probeWorker = async () => {
       while (true) {
         const idx = nextProbe++;
@@ -100,7 +106,7 @@ export function registerJobHandlers(deps: HandlerDeps): void {
         activeFiles.add(target.filePath);
         ctx.progress(
           probeTargets.length ? 0.15 * (probed / probeTargets.length) : 0.15,
-          `Probing new videos ${probed}/${probeTargets.length}`,
+          probeMessage(),
           [...activeFiles],
         );
         try {
@@ -120,51 +126,85 @@ export function registerJobHandlers(deps: HandlerDeps): void {
         probed++;
         ctx.progress(
           probeTargets.length ? 0.15 * (probed / probeTargets.length) : 0.15,
-          `Probing new videos ${probed}/${probeTargets.length}`,
+          probeMessage(),
           [...activeFiles],
         );
       }
     };
+    if (probeTargets.length > 0) ctx.progress(0, probeMessage(), []);
     const probeWorkers = Math.max(1, Math.min(PROBE_CONCURRENCY, probeTargets.length));
     await Promise.all(Array.from({ length: probeWorkers }, () => probeWorker()));
+    ctx.throwIfAborted();
 
     const thumbIds = previewIds.filter((videoId) => !videoThumbReady(db, config, videoId));
-    let done = 0;
+    let thumbsDone = 0;
+    let thumbFailures = 0;
+    const thumbMessage = () =>
+      `Generating thumbnails ${thumbsDone}/${thumbIds.length}${activeSuffix()}`;
+    if (thumbIds.length > 0) ctx.progress(0.15, thumbMessage(), []);
     await runPool(thumbIds, PREVIEW_CONCURRENCY, async (videoId) => {
       ctx.throwIfAborted();
       const filePath = pathByVideo.get(videoId);
       if (filePath) activeFiles.add(filePath);
+      ctx.progress(
+        thumbIds.length ? 0.15 + 0.2 * (thumbsDone / thumbIds.length) : 0.35,
+        thumbMessage(),
+        [...activeFiles],
+      );
       try {
-        await ensureVideoThumb(db, config, env, videoId, ctx.signal);
+        const ok = await ensureVideoThumb(db, config, env, videoId, ctx.signal);
+        if (!ok) thumbFailures++;
       } finally {
         if (filePath) activeFiles.delete(filePath);
       }
-      done++;
+      thumbsDone++;
       ctx.progress(
-        thumbIds.length ? 0.15 + 0.2 * (done / thumbIds.length) : 0.35,
-        `Generating thumbnails ${done}/${thumbIds.length}`,
+        thumbIds.length ? 0.15 + 0.2 * (thumbsDone / thumbIds.length) : 0.35,
+        thumbMessage(),
         [...activeFiles],
       );
     });
+    ctx.throwIfAborted();
+
     const spriteIds = previewIds.filter((videoId) => !videoSpriteReady(db, config, videoId));
-    done = 0;
+    let spritesDone = 0;
+    let spriteFailures = 0;
+    const spriteMessage = () =>
+      `Generating scrub previews ${spritesDone}/${spriteIds.length}${activeSuffix()}`;
+    if (spriteIds.length > 0) ctx.progress(0.35, spriteMessage(), []);
     await runPool(spriteIds, PREVIEW_CONCURRENCY, async (videoId) => {
       ctx.throwIfAborted();
       const filePath = pathByVideo.get(videoId);
       if (filePath) activeFiles.add(filePath);
+      ctx.progress(
+        spriteIds.length ? 0.35 + 0.65 * (spritesDone / spriteIds.length) : 1,
+        spriteMessage(),
+        [...activeFiles],
+      );
       try {
-        await ensureVideoSprite(db, config, env, videoId, ctx.signal);
+        const ok = await ensureVideoSprite(db, config, env, videoId, ctx.signal);
+        if (!ok) spriteFailures++;
       } finally {
         if (filePath) activeFiles.delete(filePath);
       }
-      done++;
+      spritesDone++;
       ctx.progress(
-        spriteIds.length ? 0.35 + 0.65 * (done / spriteIds.length) : 1,
-        `Generating scrub previews ${done}/${spriteIds.length}`,
+        spriteIds.length ? 0.35 + 0.65 * (spritesDone / spriteIds.length) : 1,
+        spriteMessage(),
         [...activeFiles],
       );
     });
-    ctx.progress(1, `Imported ${videoIds.length} video${videoIds.length === 1 ? "" : "s"}`);
+
+    const failures: string[] = [];
+    if (thumbFailures > 0) {
+      failures.push(`${thumbFailures} thumbnail${thumbFailures === 1 ? "" : "s"} failed`);
+    }
+    if (spriteFailures > 0) {
+      failures.push(`${spriteFailures} scrub preview${spriteFailures === 1 ? "" : "s"} failed`);
+    }
+    const summary = `Imported ${videoIds.length} video${videoIds.length === 1 ? "" : "s"}${failures.length ? ` (${failures.join(", ")})` : ""}`;
+    if (failures.length > 0) log.warn(`ingest: ${summary}`);
+    ctx.progress(1, summary);
     bus.publish({ type: "library" });
   });
 

@@ -12,6 +12,21 @@ import {
 import type { MediaEnv } from "../config";
 import { runChecked } from "./exec";
 
+async function cleanupStaleTemps(outDir: string): Promise<void> {
+  const parent = path.dirname(outDir);
+  const prefix = `${path.basename(outDir)}.tmp-`;
+  const entries = await fs.promises.readdir(parent).catch(() => []);
+  await Promise.all(
+    entries
+      .filter((name) => name.startsWith(prefix))
+      .map((name) =>
+        fs.promises
+          .rm(path.join(parent, name), { recursive: true, force: true })
+          .catch(() => undefined),
+      ),
+  );
+}
+
 /**
  * Generates 160x90 scrub tiles tiled 10x10 into WebP sheets stored in outDir.
  * Frames are sampled at a duration-dependent interval (~150 frames per video).
@@ -24,6 +39,7 @@ export async function generateSprites(
   signal?: AbortSignal,
 ): Promise<SpriteMeta> {
   const intervalMs = spriteIntervalForDuration(durationMs);
+  await cleanupStaleTemps(outDir);
   const tmpDir = `${outDir}.tmp-${crypto.randomBytes(4).toString("hex")}`;
   await fs.promises.mkdir(tmpDir, { recursive: true });
 

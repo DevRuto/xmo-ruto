@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { MediaEnv } from "../config";
 import { runChecked } from "./exec";
@@ -122,6 +123,10 @@ export async function probeFile(
   filePath: string,
   signal?: AbortSignal,
 ): Promise<ProbeOutput> {
+  const stat = await fs.promises.stat(filePath);
+  if (!stat.isFile() || stat.size === 0) {
+    throw new Error(`Source file is missing or empty: ${path.basename(filePath)}`);
+  }
   const result = await runChecked(
     env.ffprobePath,
     ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", filePath],

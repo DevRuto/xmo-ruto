@@ -11,6 +11,13 @@ function previewKey(fileId: number, quickHash: string | null): string {
   return `${fileId}-${(quickHash ?? "nohash").slice(0, 16)}`;
 }
 
+async function assertSourceAvailable(filePath: string): Promise<void> {
+  const stat = await fs.promises.stat(filePath);
+  if (!stat.isFile() || stat.size === 0) {
+    throw new Error(`Source file is missing or empty: ${path.basename(filePath)}`);
+  }
+}
+
 export function thumbFilePath(config: AppConfig, thumbKey: string): string {
   return path.join(dataPaths.thumbs(config.dataDir), `${thumbKey}.webp`);
 }
@@ -67,6 +74,7 @@ export async function ensureVideoThumb(
     return true;
   }
   try {
+    await assertSourceAvailable(pf.file.path);
     await generateThumb(env, pf.file.path, pf.video.duration_ms, out, signal);
     update.run(key, "ready", videoId);
     return true;
@@ -98,6 +106,7 @@ export async function ensureVideoSprite(
     return true;
   }
   try {
+    await assertSourceAvailable(pf.file.path);
     const meta: SpriteMeta = await generateSprites(
       env,
       pf.file.path,

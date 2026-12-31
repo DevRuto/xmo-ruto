@@ -134,6 +134,38 @@ describe("video uploads", () => {
     expect(restored.fileStatus).toBe("present");
   });
 
+  it("reports preview failures and stops retrying when the source file is missing", async () => {
+    const safeClip = path.join(env.root, "safe-check.mp4");
+    makeClip(safeClip, { seconds: 2.1, frequency: 990, container: "mp4" });
+    const added = await upload(safeClip, "Safe Check.mp4");
+    expect(added.res.status).toBe(201);
+    expect(added.body.outcome).toBe("added");
+    await env.ctx.jobs.idle();
+    const videoId = added.body.videoId!;
+
+    const detail = await env.json<VideoDetail>(`/api/videos/${videoId}`);
+    const sourcePath = detail.files.find((file) => file.status === "present")!.path;
+    fs.unlinkSync(sourcePath);
+    env.ctx.db
+      .prepare(
+        "UPDATE videos SET thumb_state = 'pending', thumb_key = NULL, sprite_state = 'pending', sprite_key = NULL, sprite_meta = NULL WHERE id = ?",
+      )
+      .run(videoId);
+    env.ctx.db.prepare("UPDATE files SET probed_json = NULL WHERE video_id = ?").run(videoId);
+
+    const job = env.ctx.jobs.enqueue("ingest", { videoIds: [videoId] });
+    await env.ctx.jobs.idle();
+    const finished = env.ctx.jobs.get(job.id)!;
+    expect(finished.status).toBe("done");
+    expect(finished.message).toContain("Imported 1 video");
+    expect(finished.message).toContain("1 thumbnail failed");
+    expect(finished.message).toContain("1 scrub preview failed");
+
+    const after = await env.json<VideoDetail>(`/api/videos/${videoId}`);
+    expect(after.thumbState).toBe("failed");
+    expect(after.spriteState).toBe("failed");
+  });
+
   it("rejects invalid uploads", async () => {
     const badExt = await upload(thirdClip, "notes.txt");
     expect(badExt.res.status).toBe(400);

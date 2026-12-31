@@ -4,6 +4,19 @@ import path from "node:path";
 import type { MediaEnv } from "../config";
 import { runChecked } from "./exec";
 
+async function cleanupStaleTemps(outFile: string): Promise<void> {
+  const parent = path.dirname(outFile);
+  const prefix = `${path.basename(outFile)}.tmp-`;
+  const entries = await fs.promises.readdir(parent).catch(() => []);
+  await Promise.all(
+    entries
+      .filter((name) => name.startsWith(prefix))
+      .map((name) =>
+        fs.promises.rm(path.join(parent, name), { force: true }).catch(() => undefined),
+      ),
+  );
+}
+
 /** Writes a 640px-wide WebP poster to outFile, sampling at ~25% of the duration. */
 export async function generateThumb(
   env: MediaEnv,
@@ -13,6 +26,7 @@ export async function generateThumb(
   signal?: AbortSignal,
 ): Promise<void> {
   await fs.promises.mkdir(path.dirname(outFile), { recursive: true });
+  await cleanupStaleTemps(outFile);
   const tmp = `${outFile}.tmp-${crypto.randomBytes(4).toString("hex")}.webp`;
   const atMs = durationMs && durationMs > 10_000 ? Math.round(durationMs * 0.25) : 0;
   const args = ["-y", "-hide_banner", "-loglevel", "error"];
