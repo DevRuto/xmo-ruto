@@ -1,9 +1,11 @@
+import fs from "node:fs";
 import path from "node:path";
 import { applyFilenameMapping, decodeVideoFilter } from "@xmo/shared";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
-import { getSettings } from "../db/misc";
+import { nowIso } from "../db/database";
+import { getSettings, listRoots } from "../db/misc";
 import {
   addVideoProgress,
   bulkUpdateVideos,
@@ -19,9 +21,20 @@ import {
   updateMarker,
   updateVideo,
 } from "../db/videos";
+import { quickHash } from "../media/hash";
 import { buildPlaybackInfo } from "../media/hls";
 import { trashVideo } from "../media/trash";
-import { badRequest, httpError, idParam, isForeignKeyError, jsonBody, notFound } from "./helpers";
+import { isPathInside, normalizeRootPath } from "../paths";
+import {
+  badRequest,
+  conflict,
+  httpError,
+  idParam,
+  isForeignKeyError,
+  isUniqueError,
+  jsonBody,
+  notFound,
+} from "./helpers";
 
 const patchVideoSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
@@ -32,6 +45,10 @@ const patchVideoSchema = z.object({
   favorite: z.boolean().optional(),
   tagIds: z.array(z.number().int().positive()).max(500).optional(),
   creatorIds: z.array(z.number().int().positive()).max(500).optional(),
+});
+
+const filePathSchema = z.object({
+  path: z.string().trim().min(1).max(2000),
 });
 
 const bulkSchema = z.object({
@@ -130,6 +147,64 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     if (body.tagIds !== undefined) setVideoTags(ctx.db, id, body.tagIds);
     if (body.creatorIds !== undefined) setVideoCreators(ctx.db, id, body.creatorIds);
     return c.json(requireVideo(ctx, id));
+  });
+
+  app.patch("/api/videos/:id/files/:fileId", async (c) => {
+    const videoId = idParam(c);
+    const fileId = idParam(c, "fileId");
+    requireVideo(ctx, videoId);
+    const body = await jsonBody(c, filePathSchema);
+    if (body.path.includes("\0")) throw badRequest("Invalid file path");
+    if (!path.isAbsolute(body.path)) throw badRequest("File path must be absolute");
+    const normalized = normalizeRootPath(body.path);
+    const roots = listRoots(ctx.db);
+    if (!roots.some((root) => isPathInside(root.path, normalized))) {
+      throw badRequest("File path must be inside a configured library root");
+    }
+    const file = ctx.db
+      .prepare(
+        "SELECT id, is_primary, size_bytes, quick_hash FROM files WHERE id = ? AND video_id = ?",
+      )
+      .get(fileId, videoId) as
+      | { id: number; is_primary: number; size_bytes: number; quick_hash: string | null }
+      | undefined;
+    if (!file) throw notFound("File not found");
+    const taken = ctx.db
+      .prepare("SELECT id FROM files WHERE path = ? AND id != ?")
+      .get(normalized, fileId) as { id: number } | undefined;
+    if (taken) throw conflict("Another file already uses that path");
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(normalized);
+    } catch {
+      throw badRequest("File does not exist at path");
+    }
+    if (!stat.isFile()) throw badRequest("Path is not a file");
+    const hash = await quickHash(normalized, stat.size);
+    if (
+      stat.size !== Number(file.size_bytes) ||
+      (file.quick_hash !== null && hash !== file.quick_hash)
+    ) {
+      throw badRequest("File at path does not match the recorded size and hash");
+    }
+    const now = nowIso();
+    try {
+      ctx.db
+        .prepare(
+          "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, quick_hash = ?, status = 'present', updated_at = ? WHERE id = ?",
+        )
+        .run(normalized, stat.size, Math.round(stat.mtimeMs), hash, now, fileId);
+    } catch (err) {
+      if (isUniqueError(err)) throw conflict("Another file already uses that path");
+      throw err;
+    }
+    if (file.is_primary) {
+      ctx.db
+        .prepare("UPDATE videos SET size_bytes = ?, updated_at = ? WHERE id = ?")
+        .run(stat.size, now, videoId);
+    }
+    ctx.bus.publish({ type: "library" });
+    return c.json(requireVideo(ctx, videoId));
   });
 
   app.delete("/api/videos/:id", async (c) => {

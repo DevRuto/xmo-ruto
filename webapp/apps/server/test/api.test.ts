@@ -1272,3 +1272,88 @@ describe("misaka progress and recovery checks", () => {
     expect(list.videos.length).toBeGreaterThan(0);
   });
 });
+
+describe("manual file path edits", () => {
+  let env: TestEnv;
+
+  const patch = (pathname: string, body: unknown) =>
+    env.json(pathname, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    env = createTestEnv("xmo-filepath-");
+    await env.json("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewNewFiles: false }),
+    });
+    makeClip(path.join(env.mediaDir, "Jane Doe - Original Clip - ABC-123.mp4"), {
+      seconds: 2,
+      container: "mp4",
+    });
+    await env.json("/api/library/roots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: env.mediaDir, name: "Path edits" }),
+    });
+    await env.scan();
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("updates a file path without a rescan", async () => {
+    const list = await env.json<VideoListResult>("/api/videos");
+    const video = list.videos[0]!;
+    const detail = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    const file = detail.files.find((item) => item.isPrimary)!;
+    const renamed = path.join(env.mediaDir, "Jane Doe - Original Clip - ABC-123 (renamed).mp4");
+    fs.renameSync(file.path, renamed);
+
+    const updated = await patch(`/api/videos/${video.id}/files/${file.id}`, { path: renamed });
+    const updatedFile = updated.files.find((item: { id: number }) => item.id === file.id)!;
+    expect(updatedFile.path).toBe(renamed);
+    expect(updatedFile.status).toBe("present");
+    expect(updatedFile.quickHash).toBe(file.quickHash);
+    expect(updatedFile.sizeBytes).toBe(file.sizeBytes);
+
+    const playback = await env.json<PlaybackInfo>(`/api/videos/${video.id}/playback`);
+    expect(playback.fileId).toBe(file.id);
+    const stream = await env.req(playback.url);
+    expect(stream.status).toBe(200);
+  });
+
+  it("rejects paths outside roots, missing files, and unknown files", async () => {
+    const list = await env.json<VideoListResult>("/api/videos");
+    const video = list.videos[0]!;
+    const detail = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    const file = detail.files.find((item) => item.isPrimary)!;
+
+    const outside = path.join(env.root, "outside.mp4");
+    fs.copyFileSync(file.path, outside);
+    const outsideRes = await env.req(`/api/videos/${video.id}/files/${file.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: outside }),
+    });
+    expect(outsideRes.status).toBe(400);
+
+    const missingRes = await env.req(`/api/videos/${video.id}/files/${file.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: path.join(env.mediaDir, "missing.mp4") }),
+    });
+    expect(missingRes.status).toBe(400);
+
+    const unknownRes = await env.req(`/api/videos/${video.id}/files/999999`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: file.path }),
+    });
+    expect(unknownRes.status).toBe(404);
+  });
+});
