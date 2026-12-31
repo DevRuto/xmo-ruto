@@ -256,6 +256,13 @@ CREATE INDEX idx_videos_deleted_at ON videos(deleted_at);
 ALTER TABLE creators ADD COLUMN image_key TEXT;
 `,
   },
+  {
+    version: 6,
+    name: "creator-ratings",
+    sql: `
+ALTER TABLE creators ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export const latestSchemaVersion = migrations[migrations.length - 1]!.version;

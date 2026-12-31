@@ -174,9 +174,9 @@ export const api = {
   deleteTag: (id: number) => request<{ ok: boolean }>(`/api/tags/${id}`, { method: "DELETE" }),
 
   creators: () => request<CreatorDto[]>("/api/creators"),
-  createCreator: (body: { name: string; description?: string }) =>
+  createCreator: (body: { name: string; description?: string; rating?: number }) =>
     request<CreatorDto>("/api/creators", jsonInit("POST", body)),
-  patchCreator: (id: number, body: { name?: string; description?: string }) =>
+  patchCreator: (id: number, body: { name?: string; description?: string; rating?: number }) =>
     request<CreatorDto>(`/api/creators/${id}`, jsonInit("PATCH", body)),
   deleteCreator: (id: number) =>
     request<{ ok: boolean }>(`/api/creators/${id}`, { method: "DELETE" }),

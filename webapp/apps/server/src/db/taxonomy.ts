@@ -118,23 +118,27 @@ export function getCreator(db: Db, id: number): CreatorDto | null {
   return row ? toCreatorDto(row) : null;
 }
 
-export function createCreator(db: Db, input: { name: string; description?: string }): CreatorDto {
+export function createCreator(
+  db: Db,
+  input: { name: string; description?: string; rating?: number },
+): CreatorDto {
   const result = db
-    .prepare("INSERT INTO creators(name, description, created_at) VALUES (?, ?, ?)")
-    .run(input.name.trim(), input.description ?? "", nowIso());
+    .prepare("INSERT INTO creators(name, description, rating, created_at) VALUES (?, ?, ?, ?)")
+    .run(input.name.trim(), input.description ?? "", input.rating ?? 0, nowIso());
   return getCreator(db, Number(result.lastInsertRowid))!;
 }
 
 export function updateCreator(
   db: Db,
   id: number,
-  patch: { name?: string; description?: string },
+  patch: { name?: string; description?: string; rating?: number },
 ): CreatorDto | null {
   const current = getCreator(db, id);
   if (!current) return null;
-  db.prepare("UPDATE creators SET name = ?, description = ? WHERE id = ?").run(
+  db.prepare("UPDATE creators SET name = ?, description = ?, rating = ? WHERE id = ?").run(
     patch.name !== undefined ? patch.name.trim() : current.name,
     patch.description !== undefined ? patch.description : current.description,
+    patch.rating !== undefined ? patch.rating : current.rating,
     id,
   );
   return getCreator(db, id);

@@ -66,7 +66,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(5);
+    expect(health.dbVersion).toBe(6);
     expect(health.activeJobs).toEqual([]);
   });
 
@@ -445,8 +445,21 @@ describe("xmo-ruto server (integration)", () => {
   });
 
   it("stores, serves and clears creator images", async () => {
-    const creator = await post("/api/creators", { name: "Image Tester" });
+    const creator = await post("/api/creators", { name: "Image Tester", rating: 4 });
     expect(creator.imageKey).toBeNull();
+    expect(creator.rating).toBe(4);
+    const rated = await env.json<CreatorDto>(`/api/creators/${creator.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating: 2 }),
+    });
+    expect(rated.rating).toBe(2);
+    const badRating = await env.req(`/api/creators/${creator.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating: 6 }),
+    });
+    expect(badRating.status).toBe(400);
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
       "base64",

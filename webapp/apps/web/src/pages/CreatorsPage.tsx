@@ -1,7 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { CreatorDto } from "@xmo/shared";
-import { ImagePlus, Pencil, Plus, Search, Trash2, Users, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -9,7 +19,9 @@ import {
   EmptyState,
   Input,
   Modal,
+  Select,
   Spinner,
+  StarRating,
   Textarea,
 } from "../components/ui";
 import { api } from "../lib/api";
@@ -18,6 +30,59 @@ import { useCreators } from "../lib/queries";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+type CreatorSort = "name" | "added" | "count" | "rating";
+const CREATOR_SORT_LABELS: Record<CreatorSort, string> = {
+  name: "Alphabet",
+  added: "Date added",
+  count: "Video count",
+  rating: "Rating",
+};
+const DEFAULT_ORDER: Record<CreatorSort, "asc" | "desc"> = {
+  name: "asc",
+  added: "desc",
+  count: "desc",
+  rating: "desc",
+};
+
+type RatingFilter = "any" | "unrated" | "1" | "2" | "3" | "4" | "5";
+const RATING_FILTER_LABELS: Record<RatingFilter, string> = {
+  any: "Any rating",
+  unrated: "Unrated",
+  "1": "1+ stars",
+  "2": "2+ stars",
+  "3": "3+ stars",
+  "4": "4+ stars",
+  "5": "5 stars",
+};
+
+function matchesRating(rating: number, filter: RatingFilter): boolean {
+  if (filter === "any") return true;
+  if (filter === "unrated") return rating === 0;
+  return rating >= Number(filter);
+}
+
+function compareCreators(a: CreatorDto, b: CreatorDto, sort: CreatorSort): number {
+  if (sort === "name") {
+    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id;
+  }
+  if (sort === "added") {
+    return a.createdAt.localeCompare(b.createdAt) || a.id - b.id;
+  }
+  if (sort === "rating") {
+    return (
+      a.rating - b.rating ||
+      (a.videoCount ?? 0) - (b.videoCount ?? 0) ||
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+      a.id - b.id
+    );
+  }
+  return (
+    (a.videoCount ?? 0) - (b.videoCount ?? 0) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+    a.id - b.id
+  );
+}
 
 function initials(name: string): string {
   return name
@@ -32,11 +97,15 @@ export function CreatorsPage() {
   const qc = useQueryClient();
   const { data: creators = [], isLoading } = useCreators();
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<CreatorSort>("count");
+  const [order, setOrder] = useState<"asc" | "desc">(DEFAULT_ORDER.count);
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>("any");
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<CreatorDto | null>(null);
   const [deleting, setDeleting] = useState<CreatorDto | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [formRating, setFormRating] = useState(0);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
@@ -47,8 +116,14 @@ export function CreatorsPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? creators.filter((creator) => creator.name.toLowerCase().includes(q)) : creators;
-  }, [creators, query]);
+    const list = creators.filter(
+      (creator) =>
+        (!q || creator.name.toLowerCase().includes(q)) &&
+        matchesRating(creator.rating, ratingFilter),
+    );
+    const dir = order === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => compareCreators(a, b, sort) * dir);
+  }, [creators, query, ratingFilter, sort, order]);
 
   useEffect(() => {
     return () => {
@@ -98,6 +173,7 @@ export function CreatorsPage() {
   const openCreate = () => {
     setName("");
     setDescription("");
+    setFormRating(0);
     resetImage();
     setError(null);
     setCreateOpen(true);
@@ -111,6 +187,7 @@ export function CreatorsPage() {
   const openEdit = (creator: CreatorDto) => {
     setName(creator.name);
     setDescription(creator.description);
+    setFormRating(creator.rating);
     resetImage();
     setError(null);
     setEditing(creator);
@@ -133,7 +210,11 @@ export function CreatorsPage() {
     setBusy(true);
     setError(null);
     try {
-      const created = await api.createCreator({ name: trimmed, description: description.trim() });
+      const created = await api.createCreator({
+        name: trimmed,
+        description: description.trim(),
+        rating: formRating,
+      });
       if (imageFile) await api.uploadCreatorImage(created.id, imageFile, imageFile.name);
       refresh();
       closeCreate();
@@ -154,7 +235,11 @@ export function CreatorsPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.patchCreator(editing.id, { name: trimmed, description: description.trim() });
+      await api.patchCreator(editing.id, {
+        name: trimmed,
+        description: description.trim(),
+        rating: formRating,
+      });
       if (imageFile) {
         await api.uploadCreatorImage(editing.id, imageFile, imageFile.name);
       } else if (removeImage && editing.imageKey) {
@@ -186,6 +271,16 @@ export function CreatorsPage() {
 
   const existingImage = editing && !removeImage ? creatorImageUrl(editing) : null;
   const preview = imagePreview ?? existingImage;
+
+  const rateCreator = async (creator: CreatorDto, rating: number) => {
+    setError(null);
+    try {
+      await api.patchCreator(creator.id, { rating });
+      refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
 
   const formFields = (
     <div className="space-y-4">
@@ -243,6 +338,10 @@ export function CreatorsPage() {
         />
       </div>
       <div>
+        <span className="label">Rating</span>
+        <StarRating value={formRating} onChange={setFormRating} />
+      </div>
+      <div>
         <span className="label">Description (optional)</span>
         <Textarea
           value={description}
@@ -277,6 +376,47 @@ export function CreatorsPage() {
               className="input h-9 pl-9"
             />
           </div>
+          <Select
+            value={ratingFilter}
+            onChange={(event) => setRatingFilter(event.target.value as RatingFilter)}
+            className="h-9 w-32"
+            aria-label="Filter creators by rating"
+          >
+            {(Object.keys(RATING_FILTER_LABELS) as RatingFilter[]).map((option) => (
+              <option key={option} value={option}>
+                {RATING_FILTER_LABELS[option]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={sort}
+            onChange={(event) => {
+              const next = event.target.value as CreatorSort;
+              setSort(next);
+              setOrder(DEFAULT_ORDER[next]);
+            }}
+            className="h-9 w-36"
+            aria-label="Sort creators by"
+          >
+            {(Object.keys(CREATOR_SORT_LABELS) as CreatorSort[]).map((field) => (
+              <option key={field} value={field}>
+                {CREATOR_SORT_LABELS[field]}
+              </option>
+            ))}
+          </Select>
+          <Button
+            variant="secondary"
+            size="icon"
+            onClick={() => setOrder((value) => (value === "asc" ? "desc" : "asc"))}
+            title={
+              order === "asc"
+                ? "Ascending — click for descending"
+                : "Descending — click for ascending"
+            }
+            aria-label="Toggle sort order"
+          >
+            {order === "asc" ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
+          </Button>
           <Button variant="primary" onClick={openCreate}>
             <Plus className="h-4 w-4" /> New creator
           </Button>
@@ -299,7 +439,9 @@ export function CreatorsPage() {
           />
         ) : filtered.length === 0 ? (
           <div className="py-16 text-center text-sm text-zinc-500">
-            No creators match “{query}”.
+            {query.trim()
+              ? `No creators match “${query}”.`
+              : "No creators match the current rating filter."}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -369,6 +511,13 @@ export function CreatorsPage() {
                           <Trash2 className="h-3.5 w-3.5 text-zinc-500 hover:text-red-400" />
                         </Button>
                       </div>
+                    </div>
+                    <div className="-ml-1">
+                      <StarRating
+                        size="sm"
+                        value={creator.rating}
+                        onChange={(rating) => void rateCreator(creator, rating)}
+                      />
                     </div>
                     <p
                       className="line-clamp-3 text-xs leading-5 text-zinc-500"

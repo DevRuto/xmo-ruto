@@ -31,6 +31,8 @@ export function toCreatorDto(row: any): CreatorDto {
     name: row.name,
     description: row.description ?? "",
     imageKey: row.image_key ?? null,
+    createdAt: row.created_at ?? "",
+    rating: Number(row.rating ?? 0),
     videoCount: row.video_count !== undefined ? Number(row.video_count) : undefined,
   };
 }
@@ -89,7 +91,7 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
 
   const creatorRows = db
     .prepare(
-      `SELECT vc.video_id, c.id, c.name, c.description
+      `SELECT vc.video_id, c.id, c.name, c.description, c.created_at, c.rating
        FROM video_creators vc JOIN creators c ON c.id = vc.creator_id
        WHERE vc.video_id IN (${placeholders})
        ORDER BY c.name COLLATE NOCASE`,

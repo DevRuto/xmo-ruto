@@ -57,11 +57,13 @@ const tagPatchSchema = z.object({
 const creatorCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
+  rating: z.number().int().min(0).max(5).optional(),
 });
 
 const creatorPatchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(2000).optional(),
+  rating: z.number().int().min(0).max(5).optional(),
 });
 
 const collectionCreateSchema = z.object({
@@ -204,6 +206,7 @@ export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
       const creator = createCreator(ctx.db, {
         name: body.name,
         description: body.description ?? "",
+        rating: body.rating,
       });
       ctx.bus.publish({ type: "library" });
       return c.json(creator, 201);
