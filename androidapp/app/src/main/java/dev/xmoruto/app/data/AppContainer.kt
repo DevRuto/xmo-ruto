@@ -33,7 +33,7 @@ class AppContainer(context: Context) {
         .addInterceptor(authInterceptor)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
     val mediaClient: OkHttpClient = OkHttpClient.Builder()

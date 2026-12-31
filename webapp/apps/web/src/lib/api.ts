@@ -18,6 +18,7 @@ import {
   type StatsDto,
   type TagDto,
   type TrashItemDto,
+  type UploadResultDto,
   type UserDto,
   type VideoDetail,
   type VideoFilter,
@@ -224,6 +225,43 @@ export const api = {
     request<JobDto>("/api/library/scan", jsonInit("POST", body ?? {})),
   maintenance: (task: "thumbs" | "sprites" | "clean") =>
     request<JobDto>("/api/library/maintenance", jsonInit("POST", { task })),
+  uploadVideo: (
+    file: File,
+    opts: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  ) =>
+    new Promise<UploadResultDto>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/library/uploads?fileName=${encodeURIComponent(file.name)}`);
+      xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          opts.onProgress?.(Math.min(1, event.loaded / event.total));
+        }
+      };
+      xhr.onload = () => {
+        let data: any = null;
+        try {
+          data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+        } catch {
+          data = xhr.responseText;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          opts.onProgress?.(1);
+          resolve(data as UploadResultDto);
+          return;
+        }
+        if (xhr.status === 401) unauthorizedHandler?.();
+        const message =
+          data && typeof data === "object" && typeof data.error === "string"
+            ? data.error
+            : `Upload failed (${xhr.status})`;
+        reject(new ApiError(xhr.status, message));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Network error — is the server running?"));
+      xhr.onabort = () => reject(new ApiError(0, "Upload cancelled"));
+      opts.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+      xhr.send(file);
+    }),
 
   pendingFiles: (includeIgnored = false) =>
     request<PendingFileDto[]>(`/api/pending${includeIgnored ? "?includeIgnored=1" : ""}`),

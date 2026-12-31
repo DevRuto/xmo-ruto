@@ -30,6 +30,7 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
     dataPaths.hls(config.dataDir),
     dataPaths.trash(config.dataDir),
     dataPaths.tmp(config.dataDir),
+    dataPaths.uploads(config.dataDir),
     dataPaths.androidReleases(config.dataDir),
   ]) {
     fs.mkdirSync(dir, { recursive: true });

@@ -12,6 +12,7 @@ import { registerPendingRoutes } from "./routes/pending";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTaxonomyRoutes } from "./routes/taxonomy";
 import { registerTrashRoutes } from "./routes/trash";
+import { registerUploadRoutes } from "./routes/uploads";
 import { registerVideoRoutes } from "./routes/videos";
 
 const WEB_MIME: Record<string, string> = {
@@ -94,6 +95,7 @@ export function createApp(ctx: AppContext): Hono {
   registerKeyRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);
+  registerUploadRoutes(app, ctx);
   registerPendingRoutes(app, ctx);
   registerVideoRoutes(app, ctx);
   registerTrashRoutes(app, ctx);

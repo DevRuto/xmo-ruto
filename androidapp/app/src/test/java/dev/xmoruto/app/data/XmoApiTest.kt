@@ -2,7 +2,9 @@ package dev.xmoruto.app.data
 
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -386,6 +388,34 @@ class XmoApiTest {
         assertEquals("/api/creators/7", request.path)
         assertEquals("""{"rating":5}""", request.body)
         assertEquals(5, updated.rating)
+    }
+
+    @Test
+    fun uploadsVideoWithProgressAndDecodesResult() = runBlocking {
+        enqueue(
+            201,
+            """{"fileName":"clip (1).mp4","sizeBytes":11,"outcome":"added","pendingId":null,"videoId":42,"jobId":9}""",
+        )
+        val progress = mutableListOf<Float>()
+
+        val result = api.uploadVideo(
+            "clip.mp4",
+            "video-bytes".toByteArray().toRequestBody("video/mp4".toMediaType()),
+        ) { progress += it }
+
+        val request = takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/library/uploads", request.path)
+        assertEquals("clip.mp4", request.queryParam("fileName"))
+        assertEquals("video-bytes", request.body)
+        assertEquals("clip (1).mp4", result.fileName)
+        assertEquals(11L, result.sizeBytes)
+        assertEquals("added", result.outcome)
+        assertNull(result.pendingId)
+        assertEquals(42L, result.videoId)
+        assertEquals(9L, result.jobId)
+        assertTrue(progress.isNotEmpty())
+        assertEquals(1f, progress.last(), 0.0001f)
     }
 
     @Test

@@ -240,6 +240,17 @@ export interface ApiKeyCreatedDto extends ApiKeyDto {
   key: string;
 }
 
+export type UploadOutcome = "pending" | "added" | "relinked" | "duplicate";
+
+export interface UploadResultDto {
+  fileName: string;
+  sizeBytes: number;
+  outcome: UploadOutcome;
+  pendingId: number | null;
+  videoId: number | null;
+  jobId: number | null;
+}
+
 export interface AndroidReleaseDto {
   id: number;
   versionCode: number;

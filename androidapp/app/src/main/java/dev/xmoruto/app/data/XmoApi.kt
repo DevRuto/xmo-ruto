@@ -9,10 +9,16 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
 import java.io.File
 import java.io.IOException
 
@@ -143,6 +149,43 @@ class XmoApi(
     suspend fun jobs(limit: Int = 20): List<JobDto> = get("/api/jobs", listOf("limit" to limit.toString()))
     suspend fun cancelJob(id: Long): JobDto = send("POST", "/api/jobs/$id/cancel")
 
+    suspend fun uploadVideo(
+        fileName: String,
+        body: RequestBody,
+        onProgress: (Float) -> Unit = {},
+    ): UploadResultDto = withContext(Dispatchers.IO) {
+        val base = baseUrlProvider()
+            ?: throw ApiException(0, "Pair this app with an xmo-ruto server first.")
+        val url = buildApiUrl(base, "/api/library/uploads", listOf("fileName" to fileName))
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .post(ProgressRequestBody(body, onProgress))
+            .build()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ApiException(
+                0,
+                "Can't reach xmo-ruto. Check the server address and that both devices are on the same network.",
+                e.message,
+            )
+        }
+        response.use { res ->
+            val text = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                throw ApiException(res.code, parseErrorMessage(text, res.code), text.takeIf { it.isNotBlank() })
+            }
+            try {
+                val result = json.decodeFromString<UploadResultDto>(text)
+                onProgress(1f)
+                result
+            } catch (e: SerializationException) {
+                throw ApiException(0, "The server sent an unexpected response. Is this an xmo-ruto server?", e.message)
+            }
+        }
+    }
+
     private suspend inline fun <reified T> get(
         path: String,
         query: List<Pair<String, String>> = emptyList(),
@@ -205,5 +248,29 @@ class XmoApi(
 
     private companion object {
         val json: Json = XmoJson
+    }
+}
+
+private class ProgressRequestBody(
+    private val delegate: RequestBody,
+    private val onProgress: (Float) -> Unit,
+) : RequestBody() {
+    override fun contentType(): MediaType? = delegate.contentType()
+
+    override fun contentLength(): Long = delegate.contentLength()
+
+    override fun writeTo(sink: BufferedSink) {
+        val total = contentLength()
+        var written = 0L
+        val counting = object : ForwardingSink(sink) {
+            override fun write(source: Buffer, byteCount: Long) {
+                super.write(source, byteCount)
+                written += byteCount
+                if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+            }
+        }
+        val buffered = counting.buffer()
+        delegate.writeTo(buffered)
+        buffered.flush()
     }
 }

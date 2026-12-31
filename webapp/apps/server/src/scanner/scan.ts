@@ -1,15 +1,9 @@
 import fs from "node:fs";
-import path from "node:path";
-import { applyFilenameMapping, type FilenameMappingRule, type LibraryRootDto } from "@xmo/shared";
+import type { FilenameMappingRule, LibraryRootDto } from "@xmo/shared";
 import type { AppConfig, MediaEnv } from "../config";
-import { type Db, nowIso, transaction } from "../db/database";
+import { type Db, nowIso } from "../db/database";
 import { getSettings, listRoots } from "../db/misc";
-import {
-  createVideoFromMapping,
-  findPendingByPath,
-  insertPendingFile,
-  prunePendingFiles,
-} from "../db/pending";
+import { findPendingByPath, prunePendingFiles } from "../db/pending";
 import { updateVideo } from "../db/videos";
 import type { JobContext } from "../jobs/queue";
 import type { Logger } from "../log";
@@ -19,6 +13,7 @@ import { probeAndUpdate } from "../media/ingest";
 import { ensureVideoSprite, ensureVideoThumb } from "../media/previews";
 import { isPathInside } from "../paths";
 import { pruneDerived } from "./prune";
+import { registerDiscoveredFile } from "./register";
 import { type WalkedFile, walkMediaFiles } from "./walk";
 
 export interface ScanSummary {
@@ -53,20 +48,6 @@ interface FileRow {
   is_primary: number;
 }
 
-function findFileByHash(
-  db: Db,
-  hash: string,
-  size: number,
-  status: "missing" | "present",
-): FileRow | null {
-  const row = db
-    .prepare(
-      "SELECT id, video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary FROM files WHERE quick_hash = ? AND size_bytes = ? AND status = ? ORDER BY id LIMIT 1",
-    )
-    .get(hash, size, status) as any;
-  return row ?? null;
-}
-
 async function handleNewFile(args: {
   db: Db;
   env: MediaEnv;
@@ -81,79 +62,32 @@ async function handleNewFile(args: {
 }): Promise<"relinked" | "added" | "pending" | "duplicate"> {
   const { db, env, walked, hash, rootId, mappingRules, reviewNewFiles, previewQueue, log, signal } =
     args;
-  const now = nowIso();
-
-  const missingMatch = findFileByHash(db, hash, walked.size, "missing");
-  if (missingMatch) {
-    db.prepare(
-      "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, status = 'present', updated_at = ? WHERE id = ?",
-    ).run(walked.path, walked.size, walked.mtimeMs, now, missingMatch.id);
-    const hasPrimary = db
-      .prepare(
-        "SELECT 1 AS x FROM files WHERE video_id = ? AND is_primary = 1 AND status = 'present'",
-      )
-      .get(missingMatch.video_id);
-    if (!hasPrimary) {
-      db.prepare("UPDATE files SET is_primary = 1 WHERE id = ?").run(missingMatch.id);
-      db.prepare("UPDATE videos SET size_bytes = ?, updated_at = ? WHERE id = ?").run(
-        walked.size,
-        now,
-        missingMatch.video_id,
-      );
-    }
-    previewQueue.push(Number(missingMatch.video_id));
-    return "relinked";
-  }
-
-  const presentMatch = findFileByHash(db, hash, walked.size, "present");
-  if (presentMatch) {
-    db.prepare(
-      "INSERT INTO files(video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary, probed_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'present', 0, ?, ?, ?)",
-    ).run(presentMatch.video_id, walked.path, walked.size, walked.mtimeMs, hash, null, now, now);
-    return "duplicate";
-  }
-
-  const mapping = applyFilenameMapping(path.basename(walked.path), mappingRules);
-
-  if (reviewNewFiles) {
-    insertPendingFile(db, {
-      path: walked.path,
-      rootId,
-      sizeBytes: walked.size,
-      mtimeMs: walked.mtimeMs,
-      quickHash: hash,
-      mapping,
-    });
-    return "pending";
-  }
-
-  const { videoId, fileId } = transaction(db, () => {
-    const newVideoId = createVideoFromMapping(db, {
-      title: mapping.title,
-      code: mapping.code,
-      performers: mapping.performers,
-      recordedAt: mapping.recordedAt,
-      sizeBytes: walked.size,
-    });
-    const inserted = db
-      .prepare(
-        "INSERT INTO files(video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'present', 1, ?, ?)",
-      )
-      .run(newVideoId, walked.path, walked.size, walked.mtimeMs, hash, now, now);
-    return { videoId: newVideoId, fileId: Number(inserted.lastInsertRowid) };
-  });
-  await probeAndUpdate({
+  const result = registerDiscoveredFile({
     db,
-    env,
-    videoId,
-    fileId,
     filePath: walked.path,
-    sizeBytes: walked.size,
-    log,
-    signal,
+    size: walked.size,
+    mtimeMs: walked.mtimeMs,
+    hash,
+    rootId,
+    mappingRules,
+    reviewNewFiles,
   });
-  previewQueue.push(videoId);
-  return "added";
+  if (result.outcome === "added" && result.videoId !== null && result.fileId !== null) {
+    await probeAndUpdate({
+      db,
+      env,
+      videoId: result.videoId,
+      fileId: result.fileId,
+      filePath: walked.path,
+      sizeBytes: walked.size,
+      log,
+      signal,
+    });
+    previewQueue.push(result.videoId);
+  } else if (result.outcome === "relinked" && result.videoId !== null) {
+    previewQueue.push(result.videoId);
+  }
+  return result.outcome;
 }
 
 async function handleChangedFile(args: {

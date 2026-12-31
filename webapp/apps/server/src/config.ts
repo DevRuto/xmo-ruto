@@ -75,5 +75,6 @@ export const dataPaths = {
   trash: (dataDir: string) => path.join(dataDir, "trash"),
   creatorImages: (dataDir: string) => path.join(dataDir, "creator-images"),
   tmp: (dataDir: string) => path.join(dataDir, "tmp"),
+  uploads: (dataDir: string) => path.join(dataDir, "uploads"),
   androidReleases: (dataDir: string) => path.join(dataDir, "android-releases"),
 };

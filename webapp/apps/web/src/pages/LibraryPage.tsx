@@ -23,12 +23,14 @@ import {
   Settings2,
   Shuffle,
   SlidersHorizontal,
+  Upload,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BulkBar } from "../components/BulkBar";
 import { FilterPanel } from "../components/FilterPanel";
 import { SavedFilters } from "../components/SavedFilters";
+import { UploadDialog } from "../components/UploadDialog";
 import { Button, cn, EmptyState, Select, Spinner } from "../components/ui";
 import { VideoGrid } from "../components/VideoGrid";
 import { api } from "../lib/api";
@@ -49,6 +51,7 @@ export function LibraryPage() {
   const [searchText, setSearchText] = useState(filter.q ?? "");
   const [scanError, setScanError] = useState<string | null>(null);
   const [startingScan, setStartingScan] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef(filter);
   filterRef.current = filter;
@@ -298,6 +301,15 @@ export function LibraryPage() {
 
           <Button
             variant="secondary"
+            onClick={() => setUploadOpen(true)}
+            title="Upload videos to the server"
+          >
+            <Upload className="h-4 w-4" />
+            Upload
+          </Button>
+
+          <Button
+            variant="secondary"
             size="icon"
             onClick={() => void startScan()}
             disabled={startingScan || ffmpegMissing}
@@ -377,9 +389,14 @@ export function LibraryPage() {
               title="Set up your video library"
               description="Add a folder of videos in Settings and run a scan. Files are never copied or moved — xmo-ruto only indexes them."
               action={
-                <Link to="/settings" className="btn btn-primary btn-md">
-                  <Settings2 className="h-4 w-4" /> Open settings
-                </Link>
+                <>
+                  <Link to="/settings" className="btn btn-primary btn-md">
+                    <Settings2 className="h-4 w-4" /> Open settings
+                  </Link>
+                  <Button variant="secondary" onClick={() => setUploadOpen(true)}>
+                    <Upload className="h-4 w-4" /> Upload videos
+                  </Button>
+                </>
               }
             />
           ) : (
@@ -415,6 +432,8 @@ export function LibraryPage() {
           setSelectedIds(new Set());
         }}
       />
+
+      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </div>
   );
 }

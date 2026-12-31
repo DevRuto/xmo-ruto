@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +70,8 @@ import dev.xmoruto.app.ui.settings.SettingsScreen
 import dev.xmoruto.app.ui.settings.SettingsViewModel
 import dev.xmoruto.app.ui.trash.TrashScreen
 import dev.xmoruto.app.ui.trash.TrashViewModel
+import dev.xmoruto.app.ui.upload.UploadScreen
+import dev.xmoruto.app.ui.upload.UploadViewModel
 import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.AmberSoft
 import dev.xmoruto.app.ui.theme.Ink
@@ -259,8 +262,23 @@ fun AppRoot(
                     onPair = appViewModel::pair,
                     onForgetServer = appViewModel::clearServer,
                     onOpenTrash = { navController.navigate("trash") },
+                    onOpenUpload = { navController.navigate("upload") },
                     onCheckUpdate = { appViewModel.checkForUpdates(manual = true) },
                     onInstallUpdate = appViewModel::downloadUpdate,
+                )
+            }
+
+            composable("upload") {
+                val context = LocalContext.current
+                val viewModel = rememberAppViewModel("upload:$baseUrl") {
+                    UploadViewModel(it.api, context.applicationContext)
+                }
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                UploadScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onAdd = viewModel::add,
+                    onClearFinished = viewModel::clearFinished,
                 )
             }
 

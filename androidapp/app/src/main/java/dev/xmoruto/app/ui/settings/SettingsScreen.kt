@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -110,6 +111,7 @@ fun SettingsScreen(
     onPair: suspend (String, AuthMode, String, String) -> Result<HealthDto>,
     onForgetServer: () -> Unit,
     onOpenTrash: () -> Unit = {},
+    onOpenUpload: () -> Unit = {},
     onCheckUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
 ) {
@@ -276,6 +278,11 @@ fun SettingsScreen(
                         enabled = state.starting == null,
                         loading = state.starting == "scan",
                         icon = Icons.Rounded.Sync,
+                    )
+                    SecondaryButton(
+                        text = "Upload videos",
+                        onClick = onOpenUpload,
+                        icon = Icons.Rounded.CloudUpload,
                     )
                     SecondaryButton(
                         text = if (state.starting == "thumbs") "Starting…" else "Thumbnails",

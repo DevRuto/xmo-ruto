@@ -239,6 +239,16 @@ data class AuthStatusDto(
 )
 
 @Serializable
+data class UploadResultDto(
+    val fileName: String = "",
+    val sizeBytes: Long = 0,
+    val outcome: String = "pending",
+    val pendingId: Long? = null,
+    val videoId: Long? = null,
+    val jobId: Long? = null,
+)
+
+@Serializable
 data class AndroidReleaseDto(
     val id: Long,
     val versionCode: Int,
