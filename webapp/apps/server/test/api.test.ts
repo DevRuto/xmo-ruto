@@ -69,6 +69,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
     expect(health.dbVersion).toBe(9);
+    expect(health.storage).toEqual({ totalBytes: 0, b2Bytes: 0, misakaBytes: 0 });
     expect(health.activeJobs).toEqual([]);
   });
 
@@ -99,6 +100,11 @@ describe("xmo-ruto server (integration)", () => {
     expect(finished.status).toBe("done");
     expect(finished.progress).toBe(1);
     expect(finished.message).toContain("2 added");
+
+    const health = await env.json<HealthDto>("/api/health");
+    expect(health.storage.totalBytes).toBeGreaterThan(0);
+    expect(health.storage.misakaBytes).toBe(0);
+    expect(health.storage.b2Bytes).toBe(health.storage.totalBytes);
   });
 
   it("indexes metadata, thumbnails and scrub sprites", async () => {

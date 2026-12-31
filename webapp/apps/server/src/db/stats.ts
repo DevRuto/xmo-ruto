@@ -1,7 +1,31 @@
 import path from "node:path";
-import type { RootStats, StatsDto } from "@xmo/shared";
+import type { RootStats, StatsDto, StorageStatsDto } from "@xmo/shared";
+import { isPathInside } from "../paths";
 import type { Db } from "./database";
-import { listRoots } from "./misc";
+import { getMisakaRoot, listRoots } from "./misc";
+
+export function getStorageStats(db: Db): StorageStatsDto {
+  const misakaPath = getMisakaRoot(db)?.path ?? null;
+  const rows = db
+    .prepare(
+      `SELECT f.path, f.size_bytes
+       FROM files f JOIN videos v ON v.id = f.video_id
+       WHERE f.status = 'present' AND v.deleted_at IS NULL`,
+    )
+    .all() as { path: string; size_bytes: number }[];
+  let totalBytes = 0;
+  let misakaBytes = 0;
+  for (const row of rows) {
+    const size = Math.max(0, Number(row.size_bytes ?? 0));
+    totalBytes += size;
+    if (misakaPath && isPathInside(misakaPath, row.path)) misakaBytes += size;
+  }
+  return {
+    totalBytes,
+    b2Bytes: totalBytes - misakaBytes,
+    misakaBytes,
+  };
+}
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);

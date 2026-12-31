@@ -90,6 +90,7 @@ import dev.xmoruto.app.ui.theme.Surface3
 import dev.xmoruto.app.ui.theme.TextFaint
 import dev.xmoruto.app.ui.theme.TextMuted
 import dev.xmoruto.app.ui.theme.TextPrimary
+import dev.xmoruto.app.util.formatBytes
 import dev.xmoruto.app.util.formatRelative
 import kotlin.math.roundToInt
 
@@ -226,6 +227,24 @@ fun SettingsScreen(
                         else -> "Missing"
                     },
                     valueColor = if (health?.ffprobe?.available == false) AmberLight else TextPrimary,
+                )
+                Divider(color = LineSoft)
+                InfoRow(
+                    label = "Library size",
+                    value = health?.let { formatBytes(it.storage.totalBytes) } ?: "—",
+                    mono = true,
+                )
+                Divider(color = LineSoft)
+                InfoRow(
+                    label = "B2 size",
+                    value = health?.let { formatBytes(it.storage.b2Bytes) } ?: "—",
+                    mono = true,
+                )
+                Divider(color = LineSoft)
+                InfoRow(
+                    label = "Misaka size",
+                    value = health?.let { formatBytes(it.storage.misakaBytes) } ?: "—",
+                    mono = true,
                 )
                 Spacer(Modifier.height(12.dp))
                 FlowRow(

@@ -7,7 +7,7 @@ import type { AppContext } from "../bootstrap";
 import { latestSchemaVersion } from "../db/migrations";
 import { getSettings, updateSettings } from "../db/misc";
 import { reparsePendingFiles } from "../db/pending";
-import { getStats } from "../db/stats";
+import { getStats, getStorageStats } from "../db/stats";
 import { checkTool } from "../media/exec";
 import { badRequest, idParam, jsonBody, notFound } from "./helpers";
 
@@ -29,10 +29,11 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
     ]);
     const health: HealthDto = {
       ok: true,
-      version: "0.9.0",
+      version: "0.10.0",
       dbVersion: latestSchemaVersion,
       ffmpeg,
       ffprobe,
+      storage: getStorageStats(ctx.db),
       activeJob: ctx.jobs.activeJob(),
       activeJobs: ctx.jobs.activeJobs(),
     };

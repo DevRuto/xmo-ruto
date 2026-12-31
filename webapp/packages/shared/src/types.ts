@@ -258,12 +258,19 @@ export interface PendingFileDto {
   updatedAt: string;
 }
 
+export interface StorageStatsDto {
+  totalBytes: number;
+  b2Bytes: number;
+  misakaBytes: number;
+}
+
 export interface HealthDto {
   ok: boolean;
   version: string;
   dbVersion: number;
   ffmpeg: { available: boolean; version: string | null };
   ffprobe: { available: boolean; version: string | null };
+  storage: StorageStatsDto;
   activeJob: JobDto | null;
   activeJobs: JobDto[];
 }

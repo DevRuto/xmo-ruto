@@ -38,7 +38,7 @@ import {
 } from "../components/ui";
 import { api } from "../lib/api";
 import { useEventsState } from "../lib/events";
-import { errorMessage, formatRelative } from "../lib/format";
+import { errorMessage, formatBytes, formatRelative } from "../lib/format";
 import { useHealth, useJobs, useRoots, useSettings } from "../lib/queries";
 
 const JOB_LABELS: Record<string, string> = {
@@ -385,6 +385,30 @@ export function SettingsPage() {
                 xmo-ruto
               </div>
               <div className="text-xs text-zinc-300">version {health?.version ?? "0.1.0"}</div>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Library size
+              </div>
+              <div className="text-xs text-zinc-300">
+                {formatBytes(health?.storage.totalBytes)} total
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                B2
+              </div>
+              <div className="text-xs text-zinc-300">{formatBytes(health?.storage.b2Bytes)}</div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Misaka
+              </div>
+              <div className="text-xs text-zinc-300">
+                {formatBytes(health?.storage.misakaBytes)}
+              </div>
             </div>
           </div>
           {health && (!health.ffmpeg.available || !health.ffprobe.available) && (

@@ -290,12 +290,20 @@ data class AndroidReleaseDto(
 )
 
 @Serializable
+data class StorageStatsDto(
+    val totalBytes: Long = 0,
+    val b2Bytes: Long = 0,
+    val misakaBytes: Long = 0,
+)
+
+@Serializable
 data class HealthDto(
     val ok: Boolean = false,
     val version: String = "",
     val dbVersion: Int = 0,
     val ffmpeg: ToolInfo = ToolInfo(),
     val ffprobe: ToolInfo = ToolInfo(),
+    val storage: StorageStatsDto = StorageStatsDto(),
     val activeJob: JobDto? = null,
 )
 

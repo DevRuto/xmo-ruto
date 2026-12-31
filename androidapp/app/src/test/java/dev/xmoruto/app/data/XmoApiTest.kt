@@ -96,6 +96,7 @@ class XmoApiTest {
               "dbVersion": 7,
               "ffmpeg": { "available": true, "version": "7.1" },
               "ffprobe": { "available": true },
+              "storage": { "totalBytes": 1000, "b2Bytes": 600, "misakaBytes": 400 },
               "activeJob": {
                 "id": 12, "type": "scan", "status": "running", "progress": 0.42,
                 "message": "Indexing /videos", "error": null, "paramsJson": "{}",
@@ -111,6 +112,9 @@ class XmoApiTest {
         assertEquals("0.4.0", health.version)
         assertEquals(7, health.dbVersion)
         assertTrue(health.ffmpeg.available)
+        assertEquals(1000L, health.storage.totalBytes)
+        assertEquals(600L, health.storage.b2Bytes)
+        assertEquals(400L, health.storage.misakaBytes)
         assertEquals("scan", health.activeJob?.type)
         assertTrue(health.activeJob?.isActive == true)
         assertEquals("/api/health", takeRequest().path)
