@@ -58,6 +58,9 @@ export function getStats(db: Db): StatsDto {
 
   return {
     videos: Number(row.videos ?? 0),
+    pendingFiles: Number(
+      (db.prepare("SELECT COUNT(*) AS c FROM pending_files WHERE ignored = 0").get() as any).c ?? 0,
+    ),
     durationMs,
     hours: durationMs / 3_600_000,
     bytes: Number(row.bytes ?? 0),

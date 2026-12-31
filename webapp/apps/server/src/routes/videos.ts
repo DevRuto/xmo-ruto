@@ -1,8 +1,9 @@
 import path from "node:path";
-import { decodeVideoFilter, parseFilename } from "@xmo/shared";
+import { applyFilenameMapping, decodeVideoFilter } from "@xmo/shared";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
+import { getSettings } from "../db/misc";
 import {
   addVideoProgress,
   bulkUpdateVideos,
@@ -24,6 +25,7 @@ import { badRequest, httpError, idParam, isForeignKeyError, jsonBody, notFound }
 
 const patchVideoSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
+  code: z.string().trim().max(120).optional(),
   details: z.string().max(20000).optional(),
   recordedAt: z.string().nullable().optional(),
   rating: z.number().int().min(0).max(5).optional(),
@@ -119,6 +121,7 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     const recordedAt = normalizeRecordedAt(body.recordedAt);
     updateVideo(ctx.db, id, {
       title: body.title,
+      code: body.code,
       details: body.details,
       recordedAt,
       rating: body.rating,
@@ -156,8 +159,16 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     const video = requireVideo(ctx, id);
     const primary = video.files.find((file) => file.isPrimary) ?? video.files[0];
     if (!primary) throw badRequest("Video has no file to parse");
-    const parsed = parseFilename(path.basename(primary.path));
-    updateVideo(ctx.db, id, { title: parsed.title, recordedAt: parsed.recordedAt });
+    const mapping = applyFilenameMapping(
+      path.basename(primary.path),
+      getSettings(ctx.db).filenameRules,
+    );
+    updateVideo(ctx.db, id, {
+      title: mapping.title,
+      code: mapping.code,
+      recordedAt: mapping.recordedAt,
+    });
+    ctx.bus.publish({ type: "library" });
     return c.json(requireVideo(ctx, id));
   });
 

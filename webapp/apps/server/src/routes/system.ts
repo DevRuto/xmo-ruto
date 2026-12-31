@@ -1,10 +1,12 @@
 import type { HealthDto, ServerEvent } from "@xmo/shared";
+import { filenameRuleSchema } from "@xmo/shared";
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import { latestSchemaVersion } from "../db/migrations";
 import { getSettings, updateSettings } from "../db/misc";
+import { reparsePendingFiles } from "../db/pending";
 import { getStats } from "../db/stats";
 import { checkTool } from "../media/exec";
 import { badRequest, idParam, jsonBody, notFound } from "./helpers";
@@ -15,6 +17,8 @@ const settingsPatchSchema = z.object({
   autoplay: z.boolean().optional(),
   defaultVolume: z.number().min(0).max(1).optional(),
   ignorePatterns: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
+  reviewNewFiles: z.boolean().optional(),
+  filenameRules: z.array(filenameRuleSchema).max(50).optional(),
 });
 
 export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
@@ -43,6 +47,10 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
     const settings = updateSettings(ctx.db, body);
     if (body.watchEnabled !== undefined || body.ignorePatterns !== undefined) {
       ctx.onSettingsChanged?.();
+    }
+    if (body.filenameRules !== undefined) {
+      reparsePendingFiles(ctx.db, settings.filenameRules);
+      ctx.bus.publish({ type: "library" });
     }
     return c.json(settings);
   });

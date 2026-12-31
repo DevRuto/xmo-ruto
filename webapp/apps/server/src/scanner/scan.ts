@@ -1,16 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type LibraryRootDto, parseFilename } from "@xmo/shared";
+import { applyFilenameMapping, type FilenameMappingRule, type LibraryRootDto } from "@xmo/shared";
 import type { AppConfig, MediaEnv } from "../config";
-import { type Db, nowIso } from "../db/database";
+import { type Db, nowIso, transaction } from "../db/database";
 import { getSettings, listRoots } from "../db/misc";
-import { createVideoRecord, updateVideo } from "../db/videos";
+import {
+  createVideoFromMapping,
+  findPendingByPath,
+  insertPendingFile,
+  prunePendingFiles,
+} from "../db/pending";
+import { updateVideo } from "../db/videos";
 import type { JobContext } from "../jobs/queue";
 import type { Logger } from "../log";
-import { phashFromFrame, quickHash } from "../media/hash";
+import { quickHash } from "../media/hash";
 import { getPrimaryFile } from "../media/hls";
+import { probeAndUpdate } from "../media/ingest";
 import { ensureVideoSprite, ensureVideoThumb } from "../media/previews";
-import { probeFile } from "../media/probe";
 import { isPathInside } from "../paths";
 import { pruneDerived } from "./prune";
 import { type WalkedFile, walkMediaFiles } from "./walk";
@@ -19,6 +25,7 @@ export interface ScanSummary {
   roots: number;
   scanned: number;
   added: number;
+  pending: number;
   updated: number;
   relinked: number;
   missing: number;
@@ -46,49 +53,6 @@ interface FileRow {
   is_primary: number;
 }
 
-async function probeAndUpdate(args: {
-  db: Db;
-  env: MediaEnv;
-  videoId: number;
-  fileId: number;
-  filePath: string;
-  sizeBytes: number;
-  log: Logger;
-  signal: AbortSignal;
-}): Promise<void> {
-  const { db, env, videoId, fileId, filePath, sizeBytes, log, signal } = args;
-  try {
-    const { result, raw } = await probeFile(env, filePath, signal);
-    const atMs = result.durationMs ? Math.round(result.durationMs * 0.25) : 0;
-    let phash: string | null = null;
-    try {
-      phash = await phashFromFrame(env, filePath, atMs, signal);
-    } catch (err) {
-      if (signal.aborted) throw err;
-    }
-    updateVideo(db, videoId, {
-      durationMs: result.durationMs,
-      width: result.width,
-      height: result.height,
-      fps: result.fps,
-      videoCodec: result.videoCodec,
-      audioCodec: result.audioCodec,
-      container: result.container,
-      bitRate: result.bitRate,
-      sizeBytes: result.sizeBytes > 0 ? result.sizeBytes : sizeBytes,
-      phash,
-    });
-    db.prepare("UPDATE files SET probed_json = ?, updated_at = ? WHERE id = ?").run(
-      JSON.stringify(raw),
-      nowIso(),
-      fileId,
-    );
-  } catch (err: any) {
-    if (signal.aborted) throw err;
-    log.warn(`Probe failed for ${filePath}: ${err?.message ?? err}`);
-  }
-}
-
 function findFileByHash(
   db: Db,
   hash: string,
@@ -108,11 +72,15 @@ async function handleNewFile(args: {
   env: MediaEnv;
   walked: WalkedFile;
   hash: string;
+  rootId: number | null;
+  mappingRules: readonly FilenameMappingRule[];
+  reviewNewFiles: boolean;
   previewQueue: number[];
   log: Logger;
   signal: AbortSignal;
-}): Promise<"relinked" | "added" | "duplicate"> {
-  const { db, env, walked, hash, previewQueue, log, signal } = args;
+}): Promise<"relinked" | "added" | "pending" | "duplicate"> {
+  const { db, env, walked, hash, rootId, mappingRules, reviewNewFiles, previewQueue, log, signal } =
+    args;
   const now = nowIso();
 
   const missingMatch = findFileByHash(db, hash, walked.size, "missing");
@@ -145,18 +113,35 @@ async function handleNewFile(args: {
     return "duplicate";
   }
 
-  const parsed = parseFilename(path.basename(walked.path));
-  const videoId = createVideoRecord(db, {
-    title: parsed.title,
-    recordedAt: parsed.recordedAt,
-    sizeBytes: walked.size,
+  const mapping = applyFilenameMapping(path.basename(walked.path), mappingRules);
+
+  if (reviewNewFiles) {
+    insertPendingFile(db, {
+      path: walked.path,
+      rootId,
+      sizeBytes: walked.size,
+      mtimeMs: walked.mtimeMs,
+      quickHash: hash,
+      mapping,
+    });
+    return "pending";
+  }
+
+  const { videoId, fileId } = transaction(db, () => {
+    const newVideoId = createVideoFromMapping(db, {
+      title: mapping.title,
+      code: mapping.code,
+      performers: mapping.performers,
+      recordedAt: mapping.recordedAt,
+      sizeBytes: walked.size,
+    });
+    const inserted = db
+      .prepare(
+        "INSERT INTO files(video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'present', 1, ?, ?)",
+      )
+      .run(newVideoId, walked.path, walked.size, walked.mtimeMs, hash, now, now);
+    return { videoId: newVideoId, fileId: Number(inserted.lastInsertRowid) };
   });
-  const inserted = db
-    .prepare(
-      "INSERT INTO files(video_id, path, size_bytes, mtime_ms, quick_hash, status, is_primary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'present', 1, ?, ?)",
-    )
-    .run(videoId, walked.path, walked.size, walked.mtimeMs, hash, now, now);
-  const fileId = Number(inserted.lastInsertRowid);
   await probeAndUpdate({
     db,
     env,
@@ -245,6 +230,7 @@ export async function runScan(
     roots: 0,
     scanned: 0,
     added: 0,
+    pending: 0,
     updated: 0,
     relinked: 0,
     missing: 0,
@@ -264,6 +250,10 @@ export async function runScan(
     return summary;
   }
 
+  const settings = getSettings(db);
+  const mappingRules = settings.filenameRules;
+  const reviewNewFiles = settings.reviewNewFiles;
+
   ctx.progress(0, "Walking library folders…");
   const rootWalks: { root: LibraryRootDto; files: WalkedFile[] }[] = [];
   for (const root of roots) {
@@ -281,7 +271,7 @@ export async function runScan(
     }
     const files = await walkMediaFiles(root.path, {
       onWarning: (message) => log.warn(message),
-      extraPatterns: getSettings(db).ignorePatterns,
+      extraPatterns: settings.ignorePatterns,
     });
     rootWalks.push({ root, files });
     summary.roots++;
@@ -310,6 +300,7 @@ export async function runScan(
         summary.missing++;
       }
     }
+    prunePendingFiles(db, root.path, walkedPaths);
 
     const byPath = new Map(rootFiles.map((file) => [file.path, file]));
 
@@ -323,6 +314,7 @@ export async function runScan(
       );
       try {
         const existing = byPath.get(walked.path);
+        if (!existing && findPendingByPath(db, walked.path)) continue;
         const hash = await quickHash(walked.path, walked.size);
         if (existing) {
           if (
@@ -351,12 +343,16 @@ export async function runScan(
             env,
             walked,
             hash,
+            rootId: root.id,
+            mappingRules,
+            reviewNewFiles,
             previewQueue,
             log,
             signal: ctx.signal,
           });
           if (outcome === "relinked") summary.relinked++;
           else if (outcome === "added") summary.added++;
+          else if (outcome === "pending") summary.pending++;
         }
       } catch (err: any) {
         if (ctx.signal.aborted) throw err;
@@ -410,7 +406,9 @@ export async function runScan(
 
   ctx.progress(
     1,
-    `Scanned ${summary.scanned} files — ${summary.added} added, ${summary.updated} updated, ${summary.relinked} relinked, ${summary.missing} missing`,
+    `Scanned ${summary.scanned} files — ${summary.added} added, ${summary.updated} updated, ${summary.relinked} relinked, ${summary.missing} missing${
+      summary.pending ? `, ${summary.pending} pending review` : ""
+    }`,
   );
   return summary;
 }

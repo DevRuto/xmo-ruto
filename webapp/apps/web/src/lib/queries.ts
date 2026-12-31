@@ -86,6 +86,13 @@ export function useStats() {
   return useQuery({ queryKey: ["stats"], queryFn: api.stats });
 }
 
+export function usePendingFiles(includeIgnored = false) {
+  return useQuery({
+    queryKey: ["pending", includeIgnored],
+    queryFn: () => api.pendingFiles(includeIgnored),
+  });
+}
+
 export function useInvalidateLibrary() {
   const qc = useQueryClient();
   return useCallback(() => {
@@ -102,6 +109,7 @@ export function useInvalidateLibrary() {
           "similar",
           "jobs",
           "stats",
+          "pending",
         ].includes(String(query.queryKey[0])),
     });
   }, [qc]);

@@ -167,6 +167,36 @@ CREATE TRIGGER videos_au AFTER UPDATE OF title, details ON videos BEGIN
 END;
 `,
   },
+  {
+    version: 2,
+    name: "filename-mapping-review",
+    sql: `
+ALTER TABLE videos ADD COLUMN code TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE pending_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  path TEXT NOT NULL UNIQUE,
+  root_id INTEGER REFERENCES library_roots(id) ON DELETE SET NULL,
+  size_bytes INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  quick_hash TEXT,
+  matched INTEGER NOT NULL DEFAULT 0,
+  rule_id TEXT,
+  rule_name TEXT,
+  groups_json TEXT NOT NULL DEFAULT '{}',
+  title TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL DEFAULT '',
+  performers_json TEXT NOT NULL DEFAULT '[]',
+  recorded_at TEXT,
+  error TEXT,
+  ignored INTEGER NOT NULL DEFAULT 0,
+  edited INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_pending_ignored ON pending_files(ignored, created_at);
+`,
+  },
 ];
 
 export const latestSchemaVersion = migrations[migrations.length - 1]!.version;

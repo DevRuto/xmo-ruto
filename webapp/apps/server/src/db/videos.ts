@@ -141,6 +141,7 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
     return {
       id,
       title: row.title,
+      code: row.code ?? "",
       details: row.details ?? "",
       recordedAt: row.recorded_at ?? null,
       rating: Number(row.rating ?? 0),
@@ -388,6 +389,7 @@ export function getVideoDetail(db: Db, id: number): VideoDetail | null {
 
 export interface VideoPatch {
   title?: string;
+  code?: string;
   details?: string;
   recordedAt?: string | null;
   rating?: number;
@@ -414,6 +416,7 @@ export interface VideoPatch {
 
 const PATCH_COLUMNS: Record<keyof VideoPatch, string> = {
   title: "title",
+  code: "code",
   details: "details",
   recordedAt: "recorded_at",
   rating: "rating",
@@ -457,14 +460,28 @@ export function updateVideo(db: Db, id: number, patch: VideoPatch): void {
 
 export function createVideoRecord(
   db: Db,
-  input: { title: string; recordedAt: string | null; details?: string; sizeBytes: number },
+  input: {
+    title: string;
+    code?: string;
+    recordedAt: string | null;
+    details?: string;
+    sizeBytes: number;
+  },
 ): number {
   const now = nowIso();
   const result = db
     .prepare(
-      "INSERT INTO videos(title, details, recorded_at, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO videos(title, code, details, recorded_at, size_bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(input.title, input.details ?? "", input.recordedAt, input.sizeBytes, now, now);
+    .run(
+      input.title,
+      input.code ?? "",
+      input.details ?? "",
+      input.recordedAt,
+      input.sizeBytes,
+      now,
+      now,
+    );
   return Number(result.lastInsertRowid);
 }
 

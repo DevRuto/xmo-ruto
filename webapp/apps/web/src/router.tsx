@@ -6,6 +6,7 @@ import { CollectionsPage } from "./pages/CollectionsPage";
 import { CreatorsPage } from "./pages/CreatorsPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { ReviewPage } from "./pages/ReviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TagsPage } from "./pages/TagsPage";
 import { VideoPage } from "./pages/VideoPage";
@@ -31,6 +32,12 @@ const videoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/videos/$id",
   component: VideoPage,
+});
+
+const reviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/review",
+  component: ReviewPage,
 });
 
 const tagsRoute = createRoute({
@@ -67,6 +74,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
   videoRoute,
+  reviewRoute,
   tagsRoute,
   creatorsRoute,
   collectionsRoute,

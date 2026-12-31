@@ -3,6 +3,7 @@ import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
 import type { Logger } from "../log";
 import { evictHlsCache } from "../media/hls";
+import { ingestVideo } from "../media/ingest";
 import { ensureVideoSprite, ensureVideoThumb } from "../media/previews";
 import { pruneDerived } from "../scanner/prune";
 import { runScan } from "../scanner/scan";
@@ -25,6 +26,25 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     const summary = await runScan({ db, config, env, log, ctx }, { rootId: params?.rootId });
     bus.publish({ type: "library" });
     log.info(`scan complete: ${JSON.stringify(summary)}`);
+  });
+
+  jobs.register("ingest", async (ctx, params) => {
+    const raw: unknown = params?.videoIds;
+    const videoIds = Array.isArray(raw)
+      ? raw.filter((id): id is number => Number.isInteger(id) && id > 0)
+      : [];
+    let done = 0;
+    for (const videoId of videoIds) {
+      ctx.throwIfAborted();
+      await ingestVideo({ db, config, env, log, videoId, signal: ctx.signal });
+      done++;
+      ctx.progress(
+        videoIds.length ? done / videoIds.length : 1,
+        `Importing new videos ${done}/${videoIds.length}`,
+      );
+    }
+    ctx.progress(1, `Imported ${done} video${done === 1 ? "" : "s"}`);
+    bus.publish({ type: "library" });
   });
 
   jobs.register("thumbs-backfill", async (ctx) => {

@@ -1,5 +1,13 @@
 import path from "node:path";
-import type { JobDto, JobStatus, LibraryRootDto, SettingsDto } from "@xmo/shared";
+import {
+  defaultFilenameRules,
+  type FilenameMappingRule,
+  type JobDto,
+  type JobStatus,
+  type LibraryRootDto,
+  type SettingsDto,
+  sanitizeFilenameRules,
+} from "@xmo/shared";
 import { isPathInside, normalizeRootPath, samePath } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
 
@@ -9,6 +17,8 @@ export const DEFAULT_SETTINGS: SettingsDto = {
   autoplay: false,
   defaultVolume: 1,
   ignorePatterns: [],
+  reviewNewFiles: true,
+  filenameRules: defaultFilenameRules(),
 };
 
 export function getSettings(db: Db): SettingsDto {
@@ -16,13 +26,18 @@ export function getSettings(db: Db): SettingsDto {
     key: string;
     value_json: string;
   }[];
-  const out: SettingsDto = { ...DEFAULT_SETTINGS, ignorePatterns: [] };
+  const out: SettingsDto = {
+    ...DEFAULT_SETTINGS,
+    ignorePatterns: [],
+    filenameRules: defaultFilenameRules(),
+  };
   for (const row of rows) {
     if (!(row.key in DEFAULT_SETTINGS)) continue;
     try {
       const value = JSON.parse(row.value_json);
       if (row.key === "watchEnabled" && typeof value === "boolean") out.watchEnabled = value;
       if (row.key === "autoplay" && typeof value === "boolean") out.autoplay = value;
+      if (row.key === "reviewNewFiles" && typeof value === "boolean") out.reviewNewFiles = value;
       if (row.key === "cacheBudgetMb" && typeof value === "number" && Number.isFinite(value)) {
         out.cacheBudgetMb = Math.max(128, Math.min(65536, Math.round(value)));
       }
@@ -35,6 +50,9 @@ export function getSettings(db: Db): SettingsDto {
           .map((item) => item.trim())
           .filter((item) => item.length > 0)
           .slice(0, 100);
+      }
+      if (row.key === "filenameRules" && Array.isArray(value)) {
+        out.filenameRules = sanitizeFilenameRules(value) as FilenameMappingRule[];
       }
     } catch {
       // ignore corrupt values
@@ -141,6 +159,14 @@ export function removeRoot(db: Db, id: number): boolean {
     const now = nowIso();
     for (const file of files) {
       if (isPathInside(root.path, file.path)) mark.run(now, file.id);
+    }
+    const pending = db.prepare("SELECT id, path FROM pending_files").all() as {
+      id: number;
+      path: string;
+    }[];
+    const deletePending = db.prepare("DELETE FROM pending_files WHERE id = ?");
+    for (const item of pending) {
+      if (isPathInside(root.path, item.path)) deletePending.run(item.id);
     }
     db.prepare("DELETE FROM library_roots WHERE id = ?").run(id);
   });

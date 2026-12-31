@@ -144,6 +144,31 @@ export function deleteCreator(db: Db, id: number): boolean {
   return Number(db.prepare("DELETE FROM creators WHERE id = ?").run(id).changes) > 0;
 }
 
+/** Resolves performer names to creator ids, creating missing creators (case-insensitive). */
+export function ensureCreators(db: Db, names: string[]): number[] {
+  const ids: number[] = [];
+  const seen = new Set<string>();
+  const find = db.prepare("SELECT id FROM creators WHERE name = ? COLLATE NOCASE");
+  const insert = db.prepare(
+    "INSERT INTO creators(name, description, created_at) VALUES (?, '', ?)",
+  );
+  for (const raw of names) {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const row = find.get(name) as { id: number } | undefined;
+    if (row) {
+      ids.push(Number(row.id));
+    } else {
+      const result = insert.run(name, nowIso());
+      ids.push(Number(result.lastInsertRowid));
+    }
+  }
+  return ids;
+}
+
 // ---------------------------------------------------------------------------
 // Collections
 // ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import {
   type JobDto,
   type LibraryRootDto,
   type MarkerDto,
+  type PendingFileDto,
   type PlaybackInfo,
   type SavedFilterDto,
   type SettingsDto,
@@ -64,6 +65,7 @@ function jsonInit(method: string, body?: unknown): RequestInit {
 
 export interface VideoPatchBody {
   title?: string;
+  code?: string;
   details?: string;
   recordedAt?: string | null;
   rating?: number;
@@ -165,6 +167,28 @@ export const api = {
     request<JobDto>("/api/library/scan", jsonInit("POST", body ?? {})),
   maintenance: (task: "thumbs" | "sprites" | "clean") =>
     request<JobDto>("/api/library/maintenance", jsonInit("POST", { task })),
+
+  pendingFiles: (includeIgnored = false) =>
+    request<PendingFileDto[]>(`/api/pending${includeIgnored ? "?includeIgnored=1" : ""}`),
+  patchPending: (id: number, body: { title?: string; code?: string; performers?: string[] }) =>
+    request<PendingFileDto>(`/api/pending/${id}`, jsonInit("PATCH", body)),
+  acceptPending: (id: number, body?: { title?: string; code?: string; performers?: string[] }) =>
+    request<{ videoId: number; fileId: number; path: string }>(
+      `/api/pending/${id}/accept`,
+      jsonInit("POST", body ?? {}),
+    ),
+  acceptAllPending: (body?: { onlyMatched?: boolean }) =>
+    request<{ accepted: number; videoIds: number[]; job: JobDto | null }>(
+      "/api/pending/accept-all",
+      jsonInit("POST", body ?? {}),
+    ),
+  ignorePending: (id: number) =>
+    request<{ ok: boolean }>(`/api/pending/${id}/ignore`, { method: "POST" }),
+  restorePending: (id: number) =>
+    request<PendingFileDto>(`/api/pending/${id}/restore`, { method: "POST" }),
+  ignoreAllPending: () =>
+    request<{ ignored: number }>("/api/pending/ignore-all", { method: "POST" }),
+  reparsePending: () => request<{ updated: number }>("/api/pending/reparse", { method: "POST" }),
 
   jobs: (limit = 20) => request<JobDto[]>(`/api/jobs?limit=${limit}`),
   cancelJob: (id: number) => request<JobDto>(`/api/jobs/${id}/cancel`, { method: "POST" }),

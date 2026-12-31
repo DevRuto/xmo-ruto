@@ -4,7 +4,7 @@ Workspace for the **xmo-ruto** video library web app and any sibling apps added 
 
 | Project | Folder | Summary |
 | --- | --- | --- |
-| **webapp** (xmo-ruto) | [`webapp`](webapp) | Self-hosted video library with browser playback, scrub previews, tags/filters and saved filters. "Replay deck" identity (warm graphite + amber, Bricolage Grotesque + JetBrains Mono). |
+| **webapp** (xmo-ruto) | [`webapp`](webapp) | Self-hosted video library with browser playback, scrub previews, filename regex mapping, a review queue for new files, tags/filters and saved filters. "Replay deck" identity (warm graphite + amber, Bricolage Grotesque + JetBrains Mono). |
 
 ## Working on the webapp
 

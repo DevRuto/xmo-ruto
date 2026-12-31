@@ -8,6 +8,7 @@ import {
   Film,
   FolderOpen,
   House,
+  Inbox,
   ListVideo,
   Menu,
   Play,
@@ -27,6 +28,7 @@ import { cn, ProgressBar, Spinner } from "./ui";
 
 const JOB_LABELS: Record<string, string> = {
   scan: "Scanning library",
+  ingest: "Importing new videos",
   "thumbs-backfill": "Rebuilding thumbnails",
   "sprites-backfill": "Rebuilding scrub previews",
   clean: "Cleaning caches",
@@ -195,6 +197,14 @@ function RailContent({
           icon={Film}
           label="Library"
           count={stats?.videos}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
+        <RailLink
+          to="/review"
+          icon={Inbox}
+          label="Review"
+          count={stats?.pendingFiles}
           collapsed={collapsed}
           onNavigate={onNavigate}
         />

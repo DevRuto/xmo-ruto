@@ -1,11 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { JobDto, LibraryRootDto } from "@xmo/shared";
+import {
+  applyFilenameMapping,
+  DEFAULT_PERFORMERS_SPLIT,
+  type FilenameMappingRule,
+  type JobDto,
+  type LibraryRootDto,
+  type SettingsDto,
+  validateFilenameRule,
+} from "@xmo/shared";
 import {
   Activity,
   CheckCircle2,
   CircleAlert,
+  FileText,
   FolderOpen,
   FolderPlus,
+  Plus,
   RefreshCw,
   Server,
   Trash2,
@@ -18,6 +28,7 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  Field,
   Input,
   ProgressBar,
   Spinner,
@@ -30,6 +41,7 @@ import { useHealth, useJobs, useRoots, useSettings } from "../lib/queries";
 
 const JOB_LABELS: Record<string, string> = {
   scan: "Library scan",
+  ingest: "Importing new videos",
   "thumbs-backfill": "Rebuild thumbnails",
   "sprites-backfill": "Rebuild scrub previews",
   clean: "Clean caches",
@@ -73,6 +85,12 @@ export function SettingsPage() {
   const [ignoreText, setIgnoreText] = useState("");
   const [ignoreNote, setIgnoreNote] = useState<string | null>(null);
   const ignoreJoined = (settings?.ignorePatterns ?? []).join("\n");
+  const [rules, setRules] = useState<FilenameMappingRule[]>([]);
+  const [rulesNote, setRulesNote] = useState<string | null>(null);
+  const [rulesError, setRulesError] = useState<string | null>(null);
+  const [rulesSaving, setRulesSaving] = useState(false);
+  const [sampleName, setSampleName] = useState("Jane Doe & John Smith - Beach Day - Acme.mp4");
+  const rulesJson = JSON.stringify(settings?.filenameRules ?? []);
 
   useEffect(() => {
     if (settings) setBudget(String(settings.cacheBudgetMb));
@@ -81,6 +99,10 @@ export function SettingsPage() {
   useEffect(() => {
     if (settings) setIgnoreText(ignoreJoined);
   }, [ignoreJoined]);
+
+  useEffect(() => {
+    if (settings) setRules(settings.filenameRules.map((rule) => ({ ...rule })));
+  }, [rulesJson]);
 
   const refreshJobs = () => {
     void qc.invalidateQueries({ queryKey: ["jobs"] });
@@ -148,12 +170,7 @@ export function SettingsPage() {
     }
   };
 
-  const patchSettings = async (patch: {
-    watchEnabled?: boolean;
-    autoplay?: boolean;
-    cacheBudgetMb?: number;
-    ignorePatterns?: string[];
-  }) => {
+  const patchSettings = async (patch: Partial<SettingsDto>) => {
     setActionError(null);
     try {
       await api.updateSettings(patch);
@@ -162,6 +179,71 @@ export function SettingsPage() {
       setActionError(errorMessage(err));
     }
   };
+
+  const updateRule = (id: string, patch: Partial<FilenameMappingRule>) => {
+    setRules((prev) => prev.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
+  };
+
+  const addRule = () => {
+    const id =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `rule-${Date.now()}`;
+    setRules((prev) => [
+      ...prev,
+      {
+        id,
+        name: "New rule",
+        enabled: true,
+        regex: "",
+        titleTemplate: "$<title>",
+        codeTemplate: "",
+        performersTemplate: "",
+        performersSplit: DEFAULT_PERFORMERS_SPLIT,
+      },
+    ]);
+  };
+
+  const removeRule = (id: string) => {
+    setRules((prev) => prev.filter((rule) => rule.id !== id));
+  };
+
+  const saveRules = async () => {
+    setRulesError(null);
+    const normalized: FilenameMappingRule[] = [];
+    for (let index = 0; index < rules.length; index++) {
+      const rule = rules[index]!;
+      const name = rule.name.trim();
+      if (!name) {
+        setRulesError(`Rule ${index + 1}: name is required`);
+        return;
+      }
+      const error = validateFilenameRule(rule);
+      if (error) {
+        setRulesError(`${name}: ${error}`);
+        return;
+      }
+      normalized.push({ ...rule, name });
+    }
+    if (JSON.stringify(normalized) === JSON.stringify(settings?.filenameRules ?? [])) {
+      setRulesNote(null);
+      return;
+    }
+    setRulesSaving(true);
+    try {
+      await api.updateSettings({ filenameRules: normalized });
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      void qc.invalidateQueries({ queryKey: ["pending"] });
+      setRulesNote("Saved");
+      window.setTimeout(() => setRulesNote(null), 2000);
+    } catch (err) {
+      setRulesError(errorMessage(err));
+    } finally {
+      setRulesSaving(false);
+    }
+  };
+
+  const mappingPreview = applyFilenameMapping(sampleName.trim() || "untitled.mp4", rules);
 
   const saveBudget = async () => {
     const value = Number(budget);
@@ -448,6 +530,188 @@ export function SettingsPage() {
           </p>
         </section>
 
+        {/* Filename mapping */}
+        <section className="card p-4">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <FileText className="h-4 w-4 text-indigo-300" />
+            <h2 className="text-sm font-semibold text-zinc-100">Filename mapping</h2>
+            <span className="text-xs text-zinc-500">
+              {rules.length} rule{rules.length === 1 ? "" : "s"}
+            </span>
+            <span className="flex-1" />
+            {rulesNote && (
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-indigo-300">
+                {rulesNote}
+              </span>
+            )}
+            <Button variant="secondary" size="sm" onClick={addRule}>
+              <Plus className="h-3.5 w-3.5" /> Add rule
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void saveRules()}
+              disabled={rulesSaving}
+            >
+              {rulesSaving ? <Spinner /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              Save rules
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            {rules.length === 0 && (
+              <div className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-xs text-zinc-500">
+                No mapping rules yet — newly discovered files use the built-in title/date parser.
+              </div>
+            )}
+            {rules.map((rule, index) => (
+              <div key={rule.id} className="rounded-lg border border-line bg-surface-2 p-3">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={rule.enabled}
+                    onChange={(event) => updateRule(rule.id, { enabled: event.target.checked })}
+                    aria-label={`Enable ${rule.name || `rule ${index + 1}`}`}
+                  />
+                  <Input
+                    value={rule.name}
+                    onChange={(event) => updateRule(rule.id, { name: event.target.value })}
+                    className="h-8 max-w-xs flex-1"
+                    placeholder={`Rule ${index + 1} name`}
+                    maxLength={120}
+                  />
+                  <span className="flex-1" />
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => removeRule(rule.id)}
+                    title="Remove rule"
+                    aria-label={`Remove ${rule.name || `rule ${index + 1}`}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-zinc-500 hover:text-red-400" />
+                  </Button>
+                </div>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <Field label="Filename regex">
+                    <Textarea
+                      rows={2}
+                      value={rule.regex}
+                      onChange={(event) => updateRule(rule.id, { regex: event.target.value })}
+                      spellCheck={false}
+                      className="font-mono text-xs"
+                      placeholder={"^(?<performers>.+?)\\s+-\\s+(?<title>.+?)$"}
+                    />
+                  </Field>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Video title">
+                      <Input
+                        value={rule.titleTemplate}
+                        onChange={(event) =>
+                          updateRule(rule.id, { titleTemplate: event.target.value })
+                        }
+                        className="font-mono text-xs"
+                        placeholder="$<performers> - $<title>"
+                      />
+                    </Field>
+                    <Field label="Studio code">
+                      <Input
+                        value={rule.codeTemplate}
+                        onChange={(event) =>
+                          updateRule(rule.id, { codeTemplate: event.target.value })
+                        }
+                        className="font-mono text-xs"
+                        placeholder="$<studio>"
+                      />
+                    </Field>
+                    <Field label="Performers">
+                      <Input
+                        value={rule.performersTemplate}
+                        onChange={(event) =>
+                          updateRule(rule.id, { performersTemplate: event.target.value })
+                        }
+                        className="font-mono text-xs"
+                        placeholder="$<performers>"
+                      />
+                    </Field>
+                    <Field label="Split performers by">
+                      <Input
+                        value={rule.performersSplit}
+                        onChange={(event) =>
+                          updateRule(rule.id, { performersSplit: event.target.value })
+                        }
+                        className="font-mono text-xs"
+                        placeholder={DEFAULT_PERFORMERS_SPLIT}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {rulesError && <div className="mt-3 text-sm text-red-400">{rulesError}</div>}
+          <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
+            The regex runs against the filename without its extension. Templates reference named
+            capture groups as <code className="font-mono">$&lt;name&gt;</code>; performers are split
+            by the pattern (default <code className="font-mono">\s*[,&amp;]\s*</code>) into
+            creators, and the studio code is stored on the video. Rules are tried in order and the
+            first enabled match wins; unmatched files fall back to the built-in parser.
+          </p>
+
+          <div className="mt-4 rounded-lg border border-line bg-surface-2 p-3">
+            <div className="label">Test a filename</div>
+            <Input
+              value={sampleName}
+              onChange={(event) => setSampleName(event.target.value)}
+              className="font-mono text-xs"
+              spellCheck={false}
+              placeholder="Performers - Title - Studio.mp4"
+            />
+            <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+                  Matching rule
+                </div>
+                <div className={mappingPreview.matched ? "text-mint" : "text-amber-300"}>
+                  {mappingPreview.matched
+                    ? (mappingPreview.ruleName ?? "Matched")
+                    : "No match (fallback)"}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+                  Title
+                </div>
+                <div className="truncate text-zinc-200" title={mappingPreview.title}>
+                  {mappingPreview.title}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+                  Studio code
+                </div>
+                <div className="truncate text-zinc-200">{mappingPreview.code || "—"}</div>
+              </div>
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+                  Performers
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {mappingPreview.performers.length === 0
+                    ? "None"
+                    : mappingPreview.performers.map((name) => (
+                        <span key={name} className="chip">
+                          {name}
+                        </span>
+                      ))}
+                </div>
+              </div>
+            </div>
+            {mappingPreview.error && (
+              <div className="mt-2 text-xs text-amber-300">{mappingPreview.error}</div>
+            )}
+          </div>
+        </section>
+
         {/* Preferences */}
         <section className="card p-4">
           <div className="mb-3 flex items-center gap-2">
@@ -455,6 +719,24 @@ export function SettingsPage() {
             <h2 className="text-sm font-semibold text-zinc-100">Preferences</h2>
           </div>
           <div className="space-y-3">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface-2 p-3">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={settings?.reviewNewFiles ?? true}
+                onChange={(event) => void patchSettings({ reviewNewFiles: event.target.checked })}
+              />
+              <span>
+                <span className="block text-sm font-medium text-zinc-100">
+                  Review new files before adding them
+                </span>
+                <span className="block text-xs text-zinc-500">
+                  Newly discovered files wait on the Review page with their mapped title, studio
+                  code and performers. Turn this off to import them automatically with the filename
+                  rules above.
+                </span>
+              </span>
+            </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-surface-2 p-3">
               <input
                 type="checkbox"

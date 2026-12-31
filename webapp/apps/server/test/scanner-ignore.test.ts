@@ -47,7 +47,7 @@ describe("partial files and ignore patterns", () => {
   });
 
   it("skips partial names, .xmoignore entries and extra settings patterns", async () => {
-    const saved = await patchSettings({ ignorePatterns: ["custom-*"] });
+    const saved = await patchSettings({ ignorePatterns: ["custom-*"], reviewNewFiles: false });
     expect(saved.ignorePatterns).toEqual(["custom-*"]);
     expect((await env.json<SettingsDto>("/api/settings")).ignorePatterns).toEqual(["custom-*"]);
 

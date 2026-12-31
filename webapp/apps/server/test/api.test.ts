@@ -3,11 +3,14 @@ import path from "node:path";
 import type {
   CollectionDetail,
   CollectionDto,
+  CreatorDto,
   HealthDto,
   JobDto,
   LibraryRootDto,
+  PendingFileDto,
   PlaybackInfo,
   SavedFilterDto,
+  SettingsDto,
   StatsDto,
   TagDto,
   VideoDetail,
@@ -46,6 +49,11 @@ describe("xmo-ruto server (integration)", () => {
       frequency: 660,
       container: "mp4",
     });
+    await env.json("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewNewFiles: false }),
+    });
   });
 
   afterAll(async () => {
@@ -57,7 +65,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(1);
+    expect(health.dbVersion).toBe(2);
   });
 
   it("adds a library root and scans the two clips", async () => {
@@ -478,5 +486,251 @@ describe("xmo-ruto server (integration)", () => {
     const logs = await env.json<JobDto[]>("/api/jobs?limit=5");
     expect(logs.length).toBeGreaterThan(0);
     expect(logs[0]!.id).toBeGreaterThanOrEqual(cleanJob.id);
+  });
+});
+
+describe("filename mapping and review queue", () => {
+  let env: TestEnv;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const patch = (pathname: string, body: unknown) =>
+    env.json(pathname, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(() => {
+    env = createTestEnv();
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("ships the requested default rule and holds new files for review", async () => {
+    const settings = await env.json<SettingsDto>("/api/settings");
+    expect(settings.reviewNewFiles).toBe(true);
+    expect(settings.filenameRules).toHaveLength(1);
+    expect(settings.filenameRules[0]!.regex).toBe(
+      "^(?<performers>.+?)\\s+-\\s+(?<title>.+?)(?:\\s+-\\s+(?<studio>.+))?$",
+    );
+    expect(settings.filenameRules[0]!.titleTemplate).toBe("$<performers> - $<title>");
+    expect(settings.filenameRules[0]!.codeTemplate).toBe("$<studio>");
+    expect(settings.filenameRules[0]!.performersTemplate).toBe("$<performers>");
+    expect(settings.filenameRules[0]!.performersSplit).toBe("\\s*[,&]\\s*");
+
+    makeClip(path.join(env.mediaDir, "Jane Doe & John Smith - Beach Day - Acme.mkv"));
+    await post("/api/library/roots", { path: env.mediaDir, name: "Review clips" });
+    const job = await post("/api/library/scan", {});
+    await env.ctx.jobs.idle();
+    const finished = await env.json<JobDto>(`/api/jobs/${job.id}`);
+    expect(finished.status).toBe("done");
+    expect(finished.message).toContain("1 pending review");
+
+    const pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.fileName).toBe("Jane Doe & John Smith - Beach Day - Acme.mkv");
+    expect(pending[0]!.matched).toBe(true);
+    expect(pending[0]!.ruleId).toBe("default");
+    expect(pending[0]!.title).toBe("Jane Doe & John Smith - Beach Day");
+    expect(pending[0]!.code).toBe("Acme");
+    expect(pending[0]!.performers).toEqual(["Jane Doe", "John Smith"]);
+    expect(pending[0]!.groups).toEqual({
+      performers: "Jane Doe & John Smith",
+      title: "Beach Day",
+      studio: "Acme",
+    });
+    expect(pending[0]!.edited).toBe(false);
+
+    const videos = await env.json<VideoListResult>("/api/videos");
+    expect(videos.total).toBe(0);
+    const stats = await env.json<StatsDto>("/api/stats");
+    expect(stats.pendingFiles).toBe(1);
+  });
+
+  it("accepts edited metadata, creates performers as creators and ingests media", async () => {
+    const pending = await env.json<PendingFileDto[]>("/api/pending");
+    const id = pending[0]!.id;
+    const edited = await patch(`/api/pending/${id}`, {
+      title: "Beach Day",
+      code: "ACME-001",
+      performers: ["Jane Doe", "John Smith"],
+    });
+    expect(edited.title).toBe("Beach Day");
+    expect(edited.code).toBe("ACME-001");
+    expect(edited.performers).toEqual(["Jane Doe", "John Smith"]);
+    expect(edited.edited).toBe(true);
+
+    const accepted = await post(`/api/pending/${id}/accept`, { code: "ACME-002" });
+    expect(accepted.videoId).toBeGreaterThan(0);
+
+    const video = await env.json<VideoDetail>(`/api/videos/${accepted.videoId}`);
+    expect(video.title).toBe("Beach Day");
+    expect(video.code).toBe("ACME-002");
+    expect(video.creators.map((creator: CreatorDto) => creator.name)).toEqual([
+      "Jane Doe",
+      "John Smith",
+    ]);
+    expect(video.files).toHaveLength(1);
+    expect(video.files[0]!.status).toBe("present");
+    expect(video.fileStatus).toBe("present");
+    expect(video.durationMs).toBeGreaterThan(2000);
+    expect(video.thumbState).toBe("ready");
+    expect(video.spriteState).toBe("ready");
+
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(0);
+    await env.scan();
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(0);
+    const videos = await env.json<VideoListResult>("/api/videos");
+    expect(videos.total).toBe(1);
+  });
+
+  it("ignores, restores and bulk-accepts unmatched and matched files", async () => {
+    makeClip(path.join(env.mediaDir, "plain clip.mp4"), { seconds: 2, container: "mp4" });
+    await env.scan();
+    let pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.matched).toBe(false);
+    expect(pending[0]!.title).toBe("plain clip");
+
+    const plainId = pending[0]!.id;
+    await post(`/api/pending/${plainId}/ignore`);
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(0);
+    const withIgnored = await env.json<PendingFileDto[]>("/api/pending?includeIgnored=1");
+    expect(withIgnored).toHaveLength(1);
+    expect(withIgnored[0]!.ignored).toBe(true);
+
+    await post(`/api/pending/${plainId}/restore`);
+    pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.ignored).toBe(false);
+
+    makeClip(path.join(env.mediaDir, "Ana,Bo - Duo - Studio&Co.mkv"), { seconds: 2 });
+    await env.scan();
+    pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(2);
+
+    const matchedOnly = await post("/api/pending/accept-all", { onlyMatched: true });
+    expect(matchedOnly.accepted).toBe(1);
+    expect(matchedOnly.videoIds).toHaveLength(1);
+    expect(matchedOnly.job).toBeTruthy();
+    await env.ctx.jobs.idle();
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(1);
+
+    const duo = await env.json<VideoDetail>(`/api/videos/${matchedOnly.videoIds[0]}`);
+    expect(duo.title).toBe("Ana,Bo - Duo");
+    expect(duo.code).toBe("Studio&Co");
+    expect(duo.creators.map((creator: CreatorDto) => creator.name)).toEqual(["Ana", "Bo"]);
+    expect(duo.thumbState).toBe("ready");
+
+    const rest = await post("/api/pending/accept-all", {});
+    expect(rest.accepted).toBe(1);
+    expect(rest.job).toBeTruthy();
+    await env.ctx.jobs.idle();
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(0);
+    const videos = await env.json<VideoListResult>("/api/videos");
+    expect(videos.total).toBe(3);
+  });
+
+  it("re-applies edited mapping rules to unedited pending files", async () => {
+    makeClip(path.join(env.mediaDir, "Ruto - Solo Clip.mkv"), { seconds: 2 });
+    await env.scan();
+    let pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.title).toBe("Ruto - Solo Clip");
+    expect(pending[0]!.code).toBe("");
+
+    const customRules = [
+      {
+        id: "custom",
+        name: "Custom",
+        enabled: true,
+        regex: "^(?<performers>.+?)\\s+-\\s+(?<title>.+)$",
+        titleTemplate: "$<title>",
+        codeTemplate: "$<performers>",
+        performersTemplate: "$<performers>",
+        performersSplit: "\\s*[,&]\\s*",
+      },
+    ];
+    const updatedSettings = await patch("/api/settings", { filenameRules: customRules });
+    expect(updatedSettings.filenameRules).toEqual(customRules);
+
+    pending = await env.json<PendingFileDto[]>("/api/pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.matched).toBe(true);
+    expect(pending[0]!.ruleId).toBe("custom");
+    expect(pending[0]!.title).toBe("Solo Clip");
+    expect(pending[0]!.code).toBe("Ruto");
+    expect(pending[0]!.performers).toEqual(["Ruto"]);
+  });
+});
+
+describe("filename mapping auto-import", () => {
+  let env: TestEnv;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  beforeAll(() => {
+    env = createTestEnv();
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("imports new files immediately when review is disabled", async () => {
+    await env.json("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewNewFiles: false }),
+    });
+    makeClip(path.join(env.mediaDir, "Ruto - Final Clip - StudioX.mp4"), {
+      seconds: 2,
+      container: "mp4",
+    });
+    await post("/api/library/roots", { path: env.mediaDir, name: "Auto clips" });
+    await env.scan();
+
+    const videos = await env.json<VideoListResult>("/api/videos");
+    expect(videos.total).toBe(1);
+    const video = videos.videos[0]!;
+    expect(video.title).toBe("Ruto - Final Clip");
+    expect(video.code).toBe("StudioX");
+    expect(video.creators.map((creator) => creator.name)).toEqual(["Ruto"]);
+    expect(video.thumbState).toBe("ready");
+    expect(await env.json<PendingFileDto[]>("/api/pending")).toHaveLength(0);
+  });
+
+  it("rejects invalid filename mapping rules", async () => {
+    const res = await env.req("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filenameRules: [
+          {
+            id: "bad",
+            name: "Bad rule",
+            enabled: true,
+            regex: "(",
+            titleTemplate: "$<title>",
+            codeTemplate: "",
+            performersTemplate: "",
+            performersSplit: "",
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(400);
   });
 });

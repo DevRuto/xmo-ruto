@@ -76,6 +76,7 @@ export function VideoPage() {
 
   const playerRef = useRef<PlayerHandle>(null);
   const [title, setTitle] = useState("");
+  const [code, setCode] = useState("");
   const [recorded, setRecorded] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +86,7 @@ export function VideoPage() {
   useEffect(() => {
     if (!video) return;
     setTitle(video.title);
+    setCode(video.code);
     setRecorded(toDateTimeLocal(video.recordedAt));
   }, [video?.id]);
 
@@ -153,12 +155,18 @@ export function VideoPage() {
     if (iso !== video.recordedAt) void patch("recordedAt", { recordedAt: iso });
   };
 
+  const saveCode = () => {
+    const trimmed = code.trim();
+    if (trimmed !== video.code) void patch("code", { code: trimmed });
+  };
+
   const reparse = async () => {
     setSaving("reparse");
     setError(null);
     try {
       const updated = await api.reparse(id);
       setTitle(updated.title);
+      setCode(updated.code);
       setRecorded(toDateTimeLocal(updated.recordedAt));
       applyVideo(updated);
     } catch (err) {
@@ -239,6 +247,9 @@ export function VideoPage() {
               <span>
                 {video.recordedAt ? formatRecorded(video.recordedAt) : "No recorded date"}
               </span>
+              {video.code && (
+                <span className="font-mono text-[11px] text-indigo-300/80">{video.code}</span>
+              )}
               {video.fileStatus === "missing" && (
                 <span className="text-amber-300">File missing</span>
               )}
@@ -371,6 +382,19 @@ export function VideoPage() {
             </div>
 
             <div className="card space-y-3 p-4">
+              <div>
+                <div className="label">Studio code</div>
+                <Input
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  onBlur={saveCode}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                  }}
+                  placeholder="—"
+                  maxLength={120}
+                />
+              </div>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="label">Recorded</div>
@@ -385,7 +409,7 @@ export function VideoPage() {
                   variant="secondary"
                   onClick={() => void reparse()}
                   disabled={saving === "reparse"}
-                  title="Re-derive title and recorded date from the filename"
+                  title="Re-derive title, studio code and recorded date from the filename"
                 >
                   {saving === "reparse" ? <Spinner /> : <Sparkles className="h-4 w-4" />}
                 </Button>

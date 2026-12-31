@@ -7,6 +7,7 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 - **Replay-deck identity** — a warm graphite UI with amber signal colour and mint accents, set in Bricolage Grotesque (display) and JetBrains Mono (timestamps, stats, labels).
 - **Start page & rail** — the home screen has an "On deck" hero for the video you paused, then numbered rows for Up next, Random (Reshuffle), Fresh from the scanner, Starred and Shelves (fanned folder stacks). The collapsible rail toggles between expanded and icons-only and includes a folder tree, saved-filter tree and library totals.
 - **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, extra ignore patterns in Settings, and always-on partial-file ignoring (`*.part`, `*.part.*`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.filepart`, `*.aria2`, `*.!qB`, `*.bc!`, `*.xltd`, …) in both the scanner and the folder watcher.
+- **Filename mapping & review queue** — regex rules with named capture groups map filename parts to the video title, studio code and performers (auto-created as creators). Newly discovered files wait on the **Review** page (`/review`) with their mapped metadata for accept/edit/ignore before they join the library; auto-import and the mapping rules are configurable in Settings.
 - **Play in the browser** — direct range streaming for browser-friendly MP4/WebM; on-demand HLS remux (`-c copy`, no re-encode) for Matroska; transcode fallback for other codecs. Resume position, play count, markers, keyboard shortcuts, picture-in-picture, fullscreen.
 - **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Cards show a mono duration stamp, circular selection pick, amber star, resume bar and caption underneath (title, author, resolution/fps, duration).
 - **Blur previews** — one-click privacy mode that blurs every thumbnail and scrub preview until hovered; persisted in the browser.
@@ -27,7 +28,8 @@ npm start
 ```
 
 1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\webapp\videos`) and press **Scan all**.
-2. The start page (`http://127.0.0.1:8420/`, "Your deck.") shows the On deck hero plus Up next, Random, Fresh from the scanner, Starred and Shelves sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** / the card's circular pick + the bulk bar to tag several videos at once.
+2. Open **Review** (`/review`) to accept, edit or ignore newly discovered files and their filename-mapped title, studio code and performers. Accepted files join the library and are probed and previewed automatically.
+3. The start page (`http://127.0.0.1:8420/`, "Your deck.") shows the On deck hero plus Up next, Random, Fresh from the scanner, Starred and Shelves sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** / the card's circular pick + the bulk bar to tag several videos at once.
 
 ### Development
 
@@ -102,6 +104,7 @@ All endpoints are JSON under `/api`; errors are `{ "error": "message" }`.
 | --- | --- |
 | System | `GET /api/health`, `GET /api/stats` (library totals + per-folder counts and previews), `GET/PATCH /api/settings`, `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/events` (SSE) |
 | Library | `GET/POST /api/library/roots`, `PATCH/DELETE /api/library/roots/:id`, `POST /api/library/scan`, `POST /api/library/maintenance` (`thumbs`\|`sprites`\|`clean`) |
+| Review | `GET /api/pending` (`?includeIgnored=1`), `PATCH /api/pending/:id`, `POST /api/pending/:id/accept`, `POST /api/pending/:id/ignore`, `POST /api/pending/:id/restore`, `POST /api/pending/accept-all` (`onlyMatched`), `POST /api/pending/ignore-all`, `POST /api/pending/reparse` |
 | Videos | `GET /api/videos` (filters as query params), `GET/PATCH/DELETE /api/videos/:id`, `POST /api/videos/bulk`, `POST /api/videos/:id/progress`, `POST /api/videos/:id/played`, `POST /api/videos/:id/reparse`, `GET /api/videos/:id/similar`, `GET /api/videos/:id/playback` |
 | Markers | `POST /api/videos/:id/markers`, `PATCH/DELETE /api/markers/:id` |
 | Tags | `GET/POST /api/tags`, `PATCH /api/tags/:id` (fields or `mergeIntoId`), `DELETE /api/tags/:id` |
@@ -121,17 +124,17 @@ npm run lint        # Biome (lint + format check)
 npm run e2e         # browser smoke against a running server (uses installed Edge/Chrome)
 ```
 
-- `apps/server/test/api.test.ts` spins up the real app against a temp data dir and synthetic clips generated with ffmpeg; it covers scanning, metadata, thumbnails, sprite sheets, HLS playlist/segments, Range streaming, move/relink/missing handling, tags, search, filters, markers, progress, bulk edits, tag merge, creators, collections, saved filters, maintenance jobs and deletion.
+- `apps/server/test/api.test.ts` spins up the real app against a temp data dir and synthetic clips generated with ffmpeg; it covers scanning, metadata, thumbnails, sprite sheets, HLS playlist/segments, Range streaming, move/relink/missing handling, tags, search, filters, markers, progress, bulk edits, tag merge, creators, collections, saved filters, maintenance jobs, deletion, filename mapping and the pending review queue.
 - `apps/server/test/unit.test.ts` covers the perceptual hash, ffprobe parsing and playback strategy selection.
-- `packages/shared/test` covers filename parsing and filter encoding/decoding.
+- `packages/shared/test` covers filename parsing, filter encoding/decoding and filename mapping rule evaluation.
 - `e2e/smoke.mjs` drives the UI with headless Edge/Chrome via `playwright-core` (set `XMO_BASE_URL` to target another instance; screenshots go to `e2e/screenshots/`, git-ignored).
 
 ## Project layout
 
 ```
 apps/server     Hono API, SQLite schema/repos, scanner, ffmpeg pipeline, jobs, tests
-apps/web        React SPA (home rows, library grid + filters, player, tags/creators/collections, settings)
-packages/shared Zod schemas, DTO types, filter encoding, filename parser, sprite math
+apps/web        React SPA (home rows, library grid + filters, review queue, player, tags/creators/collections, settings)
+packages/shared Zod schemas, DTO types, filter encoding, filename parser, filename mapping engine, sprite math
 e2e             browser smoke script (playwright-core)
 videos/         sample replay clips (git-ignored) — handy acceptance data
 data/           runtime state (git-ignored)

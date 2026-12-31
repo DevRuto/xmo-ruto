@@ -29,6 +29,7 @@ const LIBRARY_KEYS = [
   "roots",
   "similar",
   "stats",
+  "pending",
 ];
 
 export function EventsProvider({ children }: { children: ReactNode }) {

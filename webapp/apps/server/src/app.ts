@@ -5,6 +5,7 @@ import { HTTPException } from "hono/http-exception";
 import type { AppContext } from "./bootstrap";
 import { registerLibraryRoutes } from "./routes/library";
 import { registerMediaRoutes } from "./routes/media";
+import { registerPendingRoutes } from "./routes/pending";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTaxonomyRoutes } from "./routes/taxonomy";
 import { registerVideoRoutes } from "./routes/videos";
@@ -87,6 +88,7 @@ export function createApp(ctx: AppContext): Hono {
 
   registerSystemRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);
+  registerPendingRoutes(app, ctx);
   registerVideoRoutes(app, ctx);
   registerTaxonomyRoutes(app, ctx);
   registerMediaRoutes(app, ctx);

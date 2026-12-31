@@ -1,3 +1,5 @@
+import type { FilenameMappingRule } from "./mapping";
+
 export type ThumbState = "pending" | "ready" | "failed";
 export type SpriteState = "pending" | "ready" | "failed";
 export type FileStatus = "present" | "missing";
@@ -42,6 +44,7 @@ export interface MarkerDto {
 export interface VideoSummary {
   id: number;
   title: string;
+  code: string;
   details: string;
   recordedAt: string | null;
   rating: number;
@@ -155,6 +158,32 @@ export interface SettingsDto {
   autoplay: boolean;
   defaultVolume: number;
   ignorePatterns: string[];
+  reviewNewFiles: boolean;
+  filenameRules: FilenameMappingRule[];
+}
+
+export interface PendingFileDto {
+  id: number;
+  path: string;
+  fileName: string;
+  rootId: number | null;
+  rootName: string | null;
+  sizeBytes: number;
+  mtimeMs: number;
+  quickHash: string | null;
+  matched: boolean;
+  ruleId: string | null;
+  ruleName: string | null;
+  groups: Record<string, string>;
+  title: string;
+  code: string;
+  performers: string[];
+  recordedAt: string | null;
+  error: string | null;
+  ignored: boolean;
+  edited: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface HealthDto {
@@ -182,6 +211,7 @@ export interface RootStats {
 
 export interface StatsDto {
   videos: number;
+  pendingFiles: number;
   durationMs: number;
   hours: number;
   bytes: number;
