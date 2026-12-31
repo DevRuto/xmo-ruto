@@ -4,8 +4,8 @@ import { Check, Film, Star } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import {
   formatDuration,
-  formatRecorded,
-  formatRelative,
+  formatFps,
+  resolutionLabel,
   spriteSheetUrl,
   thumbnailUrl,
 } from "../lib/format";
@@ -13,7 +13,7 @@ import { cn } from "./ui";
 
 /**
  * Replay card: 16:9 shot with mono duration stamp, hover scrubbing, circular
- * selection pick, resume bar, and a compact caption row underneath.
+ * selection pick, resume bar, and a caption with title / author / resolution+fps / duration.
  */
 export function VideoCard({
   video,
@@ -56,6 +56,11 @@ export function VideoCard({
     event.stopPropagation();
     onToggleSelect?.();
   };
+
+  const author = video.creators[0]?.name ?? "Unknown";
+  const extraCreators = video.creators.length > 1 ? ` +${video.creators.length - 1}` : "";
+  const resolution = resolutionLabel(video);
+  const fps = formatFps(video.fps);
 
   return (
     <Link
@@ -133,26 +138,28 @@ export function VideoCard({
             {video.title}
           </div>
           <div className="mt-0.5 flex h-4 items-center gap-1.5 overflow-hidden whitespace-nowrap font-mono text-[10.5px] leading-4 text-zinc-500">
-            <span>
-              {video.recordedAt
-                ? formatRecorded(video.recordedAt, true)
-                : formatRelative(video.createdAt)}
+            <span className="min-w-0 truncate text-zinc-300">
+              {author}
+              {extraCreators}
             </span>
-            <span className="text-zinc-700">·</span>
-            <span>{video.height ? `${video.height}p` : (video.container ?? "video")}</span>
-            {video.tags.length > 0 && (
+            {resolution && (
               <>
                 <span className="text-zinc-700">·</span>
-                <span className="truncate text-indigo-300/80">{video.tags[0].name}</span>
+                <span className="shrink-0">{resolution}</span>
               </>
             )}
-            {video.tags.length > 1 && (
-              <span className="shrink-0 text-zinc-600">+{video.tags.length - 1}</span>
-            )}
-            {video.resumeMs > 1000 && video.durationMs && (
+            {fps && (
               <>
                 <span className="text-zinc-700">·</span>
-                <span className="shrink-0 text-indigo-400">{formatDuration(video.resumeMs)}</span>
+                <span className="shrink-0">{fps} fps</span>
+              </>
+            )}
+            {video.durationMs !== null && (
+              <>
+                <span className="text-zinc-700">·</span>
+                <span className="shrink-0 text-indigo-300/80">
+                  {formatDuration(video.durationMs)}
+                </span>
               </>
             )}
           </div>

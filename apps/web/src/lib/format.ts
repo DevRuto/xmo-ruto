@@ -145,6 +145,12 @@ export function resolutionLabel(video: Pick<VideoSummary, "width" | "height">): 
   return `${video.width}×${video.height}`;
 }
 
+export function formatFps(fps: number | null | undefined): string {
+  if (!fps || !Number.isFinite(fps)) return "";
+  if (Number.isInteger(fps)) return String(fps);
+  return fps.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
