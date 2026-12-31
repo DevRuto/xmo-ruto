@@ -3,6 +3,7 @@ import { normalizeSearch } from "@xmo/shared";
 import { AppShell } from "./components/AppShell";
 import { CollectionPage } from "./pages/CollectionPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
+import { CreatorPage } from "./pages/CreatorPage";
 import { CreatorsPage } from "./pages/CreatorsPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -53,6 +54,12 @@ const creatorsRoute = createRoute({
   component: CreatorsPage,
 });
 
+const creatorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/creators/$id",
+  component: CreatorPage,
+});
+
 const collectionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/collections",
@@ -84,6 +91,7 @@ const routeTree = rootRoute.addChildren([
   reviewRoute,
   tagsRoute,
   creatorsRoute,
+  creatorRoute,
   collectionsRoute,
   collectionRoute,
   settingsRoute,

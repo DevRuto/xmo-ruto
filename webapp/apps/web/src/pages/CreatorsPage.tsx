@@ -454,8 +454,8 @@ export function CreatorsPage() {
                   className="group card flex flex-col overflow-hidden transition-colors hover:border-indigo-500/50"
                 >
                   <Link
-                    to="/library"
-                    search={{ creators: String(creator.id) }}
+                    to="/creators/$id"
+                    params={{ id: String(creator.id) }}
                     draggable={false}
                     aria-label={creator.name}
                     className="relative block aspect-[4/5] overflow-hidden border-b border-line-soft bg-[#08070a]"
@@ -482,8 +482,8 @@ export function CreatorsPage() {
                   <div className="flex flex-1 flex-col gap-1 p-3">
                     <div className="flex items-start gap-1">
                       <Link
-                        to="/library"
-                        search={{ creators: String(creator.id) }}
+                        to="/creators/$id"
+                        params={{ id: String(creator.id) }}
                         className="line-clamp-1 min-w-0 flex-1 text-sm font-medium text-zinc-100 transition-colors hover:text-indigo-300"
                       >
                         {creator.name}

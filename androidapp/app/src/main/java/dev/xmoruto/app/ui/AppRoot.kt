@@ -60,6 +60,7 @@ import dev.xmoruto.app.ui.collections.CollectionsViewModel
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.PrimaryButton
 import dev.xmoruto.app.ui.components.ProgressBar
+import dev.xmoruto.app.ui.creators.CreatorDetailScreen
 import dev.xmoruto.app.ui.creators.CreatorsScreen
 import dev.xmoruto.app.ui.creators.CreatorsViewModel
 import dev.xmoruto.app.ui.deck.DeckScreen
@@ -210,10 +211,22 @@ fun AppRoot(
                     onRefresh = viewModel::refresh,
                     onRateCreator = viewModel::rateCreator,
                     onOpenCreator = { creatorId ->
-                        navController.navigate("library?creatorId=$creatorId") {
-                            launchSingleTop = true
-                        }
+                        navController.navigate("creator/$creatorId")
                     },
+                )
+            }
+
+            composable(
+                route = "creator/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val creatorId = entry.arguments?.getLong("id") ?: return@composable
+                CreatorDetailScreen(
+                    creatorId = creatorId,
+                    baseUrl = baseUrl,
+                    blurPreviews = appState.blurPreviews,
+                    onBack = { navController.popBackStack() },
+                    onOpenVideo = { videoId -> navController.navigate("video/$videoId") },
                 )
             }
 
@@ -309,9 +322,7 @@ fun AppRoot(
                     onBack = { navController.popBackStack() },
                     onOpenVideo = { nextId -> navController.navigate("video/$nextId") },
                     onOpenCreator = { creatorId ->
-                        navController.navigate("library?creatorId=$creatorId") {
-                            launchSingleTop = true
-                        }
+                        navController.navigate("creator/$creatorId")
                     },
                 )
             }

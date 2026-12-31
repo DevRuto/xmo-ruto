@@ -3,9 +3,13 @@ package dev.xmoruto.app.ui.creators
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.xmoruto.app.data.CreatorDto
+import dev.xmoruto.app.data.VideoFilter
+import dev.xmoruto.app.data.VideoSummary
 import dev.xmoruto.app.data.XmoApi
 import dev.xmoruto.app.util.errorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,6 +93,128 @@ class CreatorsViewModel(private val api: XmoApi) : ViewModel() {
                         creators = current.creators.map { if (it.id == creatorId) previous else it },
                         error = errorText(error),
                     )
+                }
+            }
+        }
+    }
+}
+
+data class CreatorDetailUiState(
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val creator: CreatorDto? = null,
+    val videos: List<VideoSummary> = emptyList(),
+    val total: Int = 0,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+)
+
+class CreatorDetailViewModel(
+    private val creatorId: Long,
+    private val api: XmoApi,
+) : ViewModel() {
+    private val _state = MutableStateFlow(CreatorDetailUiState())
+    val state: StateFlow<CreatorDetailUiState> = _state.asStateFlow()
+
+    private var loading = false
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        val hasCreator = _state.value.creator != null
+        _state.update {
+            it.copy(
+                loading = !hasCreator,
+                refreshing = hasCreator,
+                error = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    val creators = async { api.creators() }
+                    val result = async {
+                        api.videos(
+                            VideoFilter(
+                                creators = listOf(creatorId),
+                                limit = 48,
+                                offset = 0,
+                            ),
+                        )
+                    }
+                    val creator = creators.await().firstOrNull { it.id == creatorId }
+                    val videos = result.await()
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            refreshing = false,
+                            creator = creator,
+                            videos = videos.videos,
+                            total = videos.total,
+                            error = null,
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(loading = false, refreshing = false, error = errorText(error))
+                }
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun loadMore() {
+        val current = _state.value
+        if (current.loading || current.loadingMore || current.videos.size >= current.total) return
+        _state.update { it.copy(loadingMore = true) }
+        viewModelScope.launch {
+            try {
+                val result = api.videos(
+                    VideoFilter(
+                        creators = listOf(creatorId),
+                        limit = 48,
+                        offset = current.videos.size,
+                    ),
+                )
+                _state.update { latest ->
+                    latest.copy(
+                        videos = (latest.videos + result.videos).distinctBy { it.id },
+                        total = result.total,
+                        loadingMore = false,
+                        error = null,
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(loadingMore = false, error = errorText(error)) }
+            }
+        }
+    }
+
+    fun rateCreator(rating: Int) {
+        val previous = _state.value.creator ?: return
+        if (previous.rating == rating) return
+        _state.update { it.copy(creator = previous.copy(rating = rating), error = null) }
+        viewModelScope.launch {
+            try {
+                val updated = api.rateCreator(creatorId, rating)
+                _state.update { current ->
+                    current.copy(creator = updated, error = null)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { current ->
+                    current.copy(creator = previous, error = errorText(error))
                 }
             }
         }
