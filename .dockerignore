@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+data
+videos
+apps/web/dist
+apps/server/dist
+e2e/screenshots
+.git
+.github
+*.log
+*.tsbuildinfo
+.env
+.env.*

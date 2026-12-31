@@ -1,0 +1,30 @@
+services:
+  xmo-ruto:
+    build: .
+    image: xmo-ruto:local
+    container_name: xmo-ruto
+    ports:
+      - "8420:8420"
+    volumes:
+      # Catalog state, thumbnails, scrub sprites and playback caches.
+      - xmo-data:/data
+      # Your media stays outside the container. Mount one or more read-only:
+      - ./videos:/media/videos:ro
+      # - /mnt/media:/media/library:ro
+    environment:
+      XMO_DATA_DIR: /data
+      XMO_HOST: 0.0.0.0
+      XMO_PORT: 8420
+      TZ: UTC
+      # If your media is owned by a different UID/GID, either chmod it to be
+      # world-readable or add `user: "1000:1000"` below.
+    # user: "1000:1000"
+    restart: unless-stopped
+    # ffmpeg/ffprobe inside the image may differ from your host version; the
+    # server only uses long-stable flags. Override the binaries if needed:
+    # environment:
+    #   XMO_FFMPEG_PATH: /usr/local/bin/ffmpeg
+    #   XMO_FFPROBE_PATH: /usr/local/bin/ffprobe
+
+volumes:
+  xmo-data:
