@@ -410,7 +410,7 @@ class XmoApiTest {
     fun decodesCreatorPortraits() = runBlocking {
         enqueue(
             200,
-            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","createdAt":"2026-12-31T10:00:00.000Z","rating":4,"videoCount":4}]""",
+            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","createdAt":"2026-12-31T10:00:00.000Z","rating":4,"videoCount":4,"misakaVideoCount":3}]""",
         )
 
         val creators = api.creators()
@@ -420,6 +420,7 @@ class XmoApiTest {
         assertEquals("2026-12-31T10:00:00.000Z", creators.single().createdAt)
         assertEquals(4, creators.single().rating)
         assertEquals(4, creators.single().videoCount)
+        assertEquals(3, creators.single().misakaVideoCount)
     }
 
     @Test

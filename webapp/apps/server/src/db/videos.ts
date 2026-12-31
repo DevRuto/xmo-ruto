@@ -35,6 +35,8 @@ export function toCreatorDto(row: any): CreatorDto {
     createdAt: row.created_at ?? "",
     rating: Number(row.rating ?? 0),
     videoCount: row.video_count !== undefined ? Number(row.video_count) : undefined,
+    misakaVideoCount:
+      row.misaka_video_count !== undefined ? Number(row.misaka_video_count) : undefined,
   };
 }
 

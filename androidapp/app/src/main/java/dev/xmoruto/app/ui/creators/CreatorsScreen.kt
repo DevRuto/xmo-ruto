@@ -72,6 +72,7 @@ import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
+import dev.xmoruto.app.ui.theme.Mint
 import dev.xmoruto.app.ui.theme.Surface0
 import dev.xmoruto.app.ui.theme.Surface1
 import dev.xmoruto.app.ui.theme.Surface2
@@ -107,6 +108,23 @@ private fun CreatorRatingFilter.matches(rating: Int): Boolean = when (this) {
     CreatorRatingFilter.FIVE -> rating >= 5
 }
 
+private enum class CreatorMisakaFilter(val label: String) {
+    ANY("All"),
+    ONLY("Only on Misaka"),
+    NOT_ONLY("Not only on Misaka"),
+}
+
+private fun CreatorMisakaFilter.matches(creator: CreatorDto): Boolean {
+    val total = creator.videoCount ?: 0
+    val onMisaka = creator.misakaVideoCount ?: 0
+    val onlyMisaka = total > 0 && onMisaka >= total
+    return when (this) {
+        CreatorMisakaFilter.ANY -> true
+        CreatorMisakaFilter.ONLY -> onlyMisaka
+        CreatorMisakaFilter.NOT_ONLY -> !onlyMisaka
+    }
+}
+
 private fun compareCreators(a: CreatorDto, b: CreatorDto, sort: CreatorSort): Int {
     val result = when (sort) {
         CreatorSort.ALPHABET -> a.name.compareTo(b.name, ignoreCase = true)
@@ -132,12 +150,14 @@ fun CreatorsScreen(
     var sort by rememberSaveable { mutableStateOf(CreatorSort.COUNT) }
     var ascending by rememberSaveable { mutableStateOf(false) }
     var ratingFilter by rememberSaveable { mutableStateOf(CreatorRatingFilter.ANY) }
-    val filtered = remember(state.creators, query, ratingFilter, sort, ascending) {
+    var misakaFilter by rememberSaveable { mutableStateOf(CreatorMisakaFilter.ANY) }
+    val filtered = remember(state.creators, query, ratingFilter, misakaFilter, sort, ascending) {
         val needle = query.trim().lowercase()
         state.creators
             .filter { creator ->
                 (needle.isEmpty() || creator.name.lowercase().contains(needle)) &&
-                    ratingFilter.matches(creator.rating)
+                    ratingFilter.matches(creator.rating) &&
+                    misakaFilter.matches(creator)
             }
             .sortedWith { a, b ->
                 val result = compareCreators(a, b, sort)
@@ -211,6 +231,19 @@ fun CreatorsScreen(
                         )
                     }
                 }
+                SectionLabel("Misaka")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CreatorMisakaFilter.entries.forEach { option ->
+                        XmoChip(
+                            label = option.label,
+                            selected = misakaFilter == option,
+                            onClick = { misakaFilter = option },
+                        )
+                    }
+                }
             }
         }
         item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
@@ -258,11 +291,12 @@ fun CreatorsScreen(
                 EmptyState(
                     icon = Icons.Rounded.People,
                     title = if (query.isNotBlank()) "No creators match “${query.trim()}”" else "No creators match these filters",
-                    description = "Try a different name, rating filter or clear the search.",
+                    description = "Try a different name, rating or Misaka filter, or clear the search.",
                     actionLabel = "Clear filters",
                     onAction = {
                         query = ""
                         ratingFilter = CreatorRatingFilter.ANY
+                        misakaFilter = CreatorMisakaFilter.ANY
                     },
                 )
             }
@@ -338,6 +372,16 @@ private fun CreatorCard(
                     color = TextPrimary,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            }
+            val onlyMisaka = count > 0 && (creator.misakaVideoCount ?: 0) >= count
+            if (onlyMisaka) {
+                Surface(
+                    shape = RoundedCornerShape(7.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                ) {
+                    MonoLabel(text = "MISAKA", color = Mint)
+                }
             }
         }
         Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {

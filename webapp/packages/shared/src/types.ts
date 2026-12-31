@@ -33,6 +33,7 @@ export interface CreatorDto {
   createdAt: string;
   rating: number;
   videoCount?: number;
+  misakaVideoCount?: number;
 }
 
 export interface MarkerDto {

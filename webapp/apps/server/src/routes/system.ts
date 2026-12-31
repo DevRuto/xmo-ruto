@@ -29,7 +29,7 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
     ]);
     const health: HealthDto = {
       ok: true,
-      version: "0.10.2",
+      version: "0.11.0",
       dbVersion: latestSchemaVersion,
       ffmpeg,
       ffprobe,

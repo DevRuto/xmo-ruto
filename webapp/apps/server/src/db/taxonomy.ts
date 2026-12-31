@@ -5,6 +5,7 @@ import type {
   SavedFilterDto,
   TagDto,
 } from "@xmo/shared";
+import { isPathInside } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
 import { hydrateVideos, toCreatorDto, toTagDto } from "./videos";
 
@@ -92,6 +93,33 @@ export function deleteTag(db: Db, id: number): boolean {
 // Creators
 // ---------------------------------------------------------------------------
 
+function misakaVideoCounts(db: Db, creatorId?: number): Map<number, number> {
+  const misakaRoot = db
+    .prepare("SELECT path FROM library_roots WHERE kind = 'misaka' ORDER BY id LIMIT 1")
+    .get() as { path: string } | undefined;
+  const counts = new Map<number, number>();
+  if (!misakaRoot?.path) return counts;
+  const sql = `SELECT vc.creator_id AS creator_id, f.path AS path
+    FROM video_creators vc
+    JOIN videos v ON v.id = vc.video_id
+    JOIN files f ON f.id = (
+      SELECT f2.id FROM files f2
+      WHERE f2.video_id = v.id AND f2.status = 'present'
+      ORDER BY f2.is_primary DESC, f2.id ASC LIMIT 1
+    )`;
+  const rows = (
+    creatorId !== undefined
+      ? db.prepare(`${sql} WHERE vc.creator_id = ?`).all(creatorId)
+      : db.prepare(sql).all()
+  ) as { creator_id: number; path: string }[];
+  for (const row of rows) {
+    if (!row.path || !isPathInside(misakaRoot.path, row.path)) continue;
+    const id = Number(row.creator_id);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function listCreators(db: Db, q?: string): CreatorDto[] {
   const base = `SELECT c.*, COUNT(vc.video_id) AS video_count
     FROM creators c LEFT JOIN video_creators vc ON vc.creator_id = c.id`;
@@ -104,7 +132,10 @@ export function listCreators(db: Db, q?: string): CreatorDto[] {
     : (db
         .prepare(`${base} GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`)
         .all() as any[]);
-  return rows.map(toCreatorDto);
+  const counts = misakaVideoCounts(db);
+  return rows.map((row) =>
+    toCreatorDto({ ...row, misaka_video_count: counts.get(Number(row.id)) ?? 0 }),
+  );
 }
 
 export function getCreator(db: Db, id: number): CreatorDto | null {
@@ -115,7 +146,9 @@ export function getCreator(db: Db, id: number): CreatorDto | null {
        WHERE c.id = ? GROUP BY c.id`,
     )
     .get(id) as any;
-  return row ? toCreatorDto(row) : null;
+  if (!row) return null;
+  const counts = misakaVideoCounts(db, id);
+  return toCreatorDto({ ...row, misaka_video_count: counts.get(id) ?? 0 });
 }
 
 export function createCreator(

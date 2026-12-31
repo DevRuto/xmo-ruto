@@ -1008,6 +1008,10 @@ describe("misaka storage", () => {
       body: JSON.stringify({ creatorIds: [creator.id] }),
     });
 
+    const beforeMove = await env.json<CreatorDto[]>("/api/creators");
+    expect(beforeMove.find((item) => item.id === creator.id)?.videoCount).toBe(1);
+    expect(beforeMove.find((item) => item.id === creator.id)?.misakaVideoCount).toBe(0);
+
     const job = await post(`/api/creators/${creator.id}/move-to-misaka`);
     expect(job.type).toBe("move-misaka");
     await env.ctx.jobs.idle();
@@ -1023,6 +1027,9 @@ describe("misaka storage", () => {
     expect(otherAfter.files.find((file) => file.isPrimary)!.path).toBe(
       path.join(env.mediaDir, "Other Clip.mp4"),
     );
+
+    const afterMove = await env.json<CreatorDto[]>("/api/creators");
+    expect(afterMove.find((item) => item.id === creator.id)?.misakaVideoCount).toBe(1);
 
     const again = await env.req(`/api/creators/${creator.id}/move-to-misaka`, { method: "POST" });
     expect(again.status).toBe(400);
