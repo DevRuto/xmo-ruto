@@ -1,11 +1,10 @@
-import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { PlaybackInfo, PlaybackStrategy } from "@xmo/shared";
 import { type AppConfig, dataPaths, type MediaEnv } from "../config";
 import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
-import { runChecked } from "./exec";
 
 export interface PrimaryFile {
   video: any;
@@ -29,22 +28,46 @@ export function getPrimaryFile(db: Db, videoId: number): PrimaryFile | null {
 const DIRECT_CONTAINERS = new Set(["mp4", "m4v", "mov", "webm"]);
 const DIRECT_VIDEO = new Set(["h264", "vp8", "vp9", "av1"]);
 const DIRECT_AUDIO = new Set(["aac", "mp3", "opus", "vorbis"]);
+const DIRECT_EXTENSIONS = new Set([".mp4", ".m4v", ".mov", ".webm"]);
 
-export function chooseStrategy(video: {
-  container?: string | null;
+function canRemuxToHls(video: {
   video_codec?: string | null;
   audio_codec?: string | null;
-}): { strategy: PlaybackStrategy; transcode: boolean } {
+}): boolean {
+  const vcodec = (video.video_codec ?? "").toLowerCase();
+  const acodec = video.audio_codec ? String(video.audio_codec).toLowerCase() : null;
+  return vcodec === "h264" && (acodec === null || acodec === "aac" || acodec === "mp3");
+}
+
+export function hlsTranscode(video: {
+  video_codec?: string | null;
+  audio_codec?: string | null;
+}): boolean {
+  return !canRemuxToHls(video);
+}
+
+export function chooseStrategy(
+  video: {
+    container?: string | null;
+    video_codec?: string | null;
+    audio_codec?: string | null;
+  },
+  filePath?: string | null,
+): { strategy: PlaybackStrategy; transcode: boolean } {
   const container = (video.container ?? "").toLowerCase();
   const vcodec = (video.video_codec ?? "").toLowerCase();
   const acodec = video.audio_codec ? String(video.audio_codec).toLowerCase() : null;
+  if (!container && !vcodec) {
+    const ext = filePath ? path.extname(filePath).toLowerCase() : "";
+    if (DIRECT_EXTENSIONS.has(ext)) return { strategy: "direct", transcode: false };
+    return { strategy: "hls", transcode: true };
+  }
   const direct =
     DIRECT_CONTAINERS.has(container) &&
     DIRECT_VIDEO.has(vcodec) &&
     (acodec === null || DIRECT_AUDIO.has(acodec));
   if (direct) return { strategy: "direct", transcode: false };
-  const canRemux = vcodec === "h264" && (acodec === null || acodec === "aac" || acodec === "mp3");
-  return { strategy: "hls", transcode: !canRemux };
+  return { strategy: "hls", transcode: !canRemuxToHls(video) };
 }
 
 export function hlsKey(videoId: number, quickHash: string | null, transcode: boolean): string {
@@ -56,10 +79,18 @@ export function hlsDirForKey(dataDir: string, key: string): string {
   return path.join(dataPaths.hls(dataDir), key);
 }
 
-export function buildPlaybackInfo(db: Db, videoId: number): PlaybackInfo | null {
+export function buildPlaybackInfo(
+  db: Db,
+  videoId: number,
+  opts: { forceHls?: boolean } = {},
+): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
   if (!pf?.file) return null;
-  const { strategy, transcode } = chooseStrategy(pf.video);
+  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path);
+  if (opts.forceHls) {
+    strategy = "hls";
+    transcode = hlsTranscode(pf.video);
+  }
   return {
     strategy,
     url:
@@ -75,18 +106,26 @@ export function buildPlaybackInfo(db: Db, videoId: number): PlaybackInfo | null 
   };
 }
 
-const inflight = new Map<string, Promise<string>>();
+interface HlsGeneration {
+  ready: Promise<void>;
+  done: Promise<void>;
+}
 
-async function generateHls(
-  _config: AppConfig,
-  env: MediaEnv,
-  inputPath: string,
-  transcode: boolean,
-  finalDir: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  const tmpDir = `${finalDir}.tmp-${crypto.randomBytes(4).toString("hex")}`;
-  await fs.promises.mkdir(tmpDir, { recursive: true });
+const inflight = new Map<string, HlsGeneration>();
+
+function activeKey(dataDir: string, key: string): string {
+  return `${dataDir}\u0000${key}`;
+}
+
+function playlistComplete(indexPath: string): boolean {
+  try {
+    return fs.readFileSync(indexPath, "utf8").includes("#EXT-X-ENDLIST");
+  } catch {
+    return false;
+  }
+}
+
+function hlsArgs(inputPath: string, transcode: boolean, dir: string): string[] {
   const codecArgs = transcode
     ? [
         "-c:v",
@@ -107,7 +146,7 @@ async function generateHls(
         "2",
       ]
     : ["-c", "copy"];
-  const args = [
+  return [
     "-y",
     "-hide_banner",
     "-loglevel",
@@ -128,26 +167,107 @@ async function generateHls(
     "-hls_time",
     "4",
     "-hls_playlist_type",
-    "vod",
+    "event",
     "-hls_flags",
     "independent_segments",
     "-hls_segment_filename",
-    path.join(tmpDir, "seg-%05d.ts"),
-    path.join(tmpDir, "index.m3u8"),
+    path.join(dir, "seg-%05d.ts"),
+    path.join(dir, "index.m3u8"),
   ];
-  try {
-    await runChecked(env.ffmpegPath, args, { signal, timeoutMs: 6 * 60 * 60 * 1000 });
-    if (!fs.existsSync(path.join(tmpDir, "index.m3u8"))) {
-      throw new Error("HLS playlist was not produced");
+}
+
+function startGeneration(
+  env: MediaEnv,
+  inputPath: string,
+  transcode: boolean,
+  dir: string,
+  log?: (message: string) => void,
+): HlsGeneration {
+  const indexPath = path.join(dir, "index.m3u8");
+  let resolveReady!: () => void;
+  let rejectReady!: (err: Error) => void;
+  let resolveDone!: () => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  let settled = false;
+  let stderr = "";
+  let timer: NodeJS.Timeout | undefined;
+  let poll: NodeJS.Timeout | undefined;
+
+  const child = spawn(env.ffmpegPath, hlsArgs(inputPath, transcode, dir), {
+    stdio: ["ignore", "ignore", "pipe"],
+    windowsHide: true,
+  });
+
+  const clearTimers = () => {
+    if (timer) clearTimeout(timer);
+    if (poll) clearInterval(poll);
+  };
+  const succeed = () => {
+    if (settled) return;
+    settled = true;
+    clearTimers();
+    resolveReady();
+  };
+  const fail = (err: Error) => {
+    if (settled) return;
+    settled = true;
+    clearTimers();
+    rejectReady(err);
+    void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  };
+
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+    if (stderr.length > 8000) stderr = stderr.slice(-8000);
+  });
+  child.on("error", (err) => {
+    fail(new Error(`ffmpeg failed: ${err.message}`));
+    resolveDone();
+  });
+  child.on("close", (code) => {
+    if (!settled && code === 0 && fs.existsSync(indexPath)) {
+      succeed();
+    } else if (!settled) {
+      fail(
+        new Error(
+          `ffmpeg failed: ${stderr.trim().slice(-800) || `exit code ${code ?? "unknown"}`}`,
+        ),
+      );
+    } else if (code !== 0) {
+      log?.(
+        `HLS generation failed for ${inputPath}: ${stderr.trim().slice(-500) || `exit code ${code}`}`,
+      );
     }
-    await fs.promises.rm(finalDir, { recursive: true, force: true });
-    await fs.promises.mkdir(path.dirname(finalDir), { recursive: true });
-    await fs.promises.rename(tmpDir, finalDir);
-    return finalDir;
-  } catch (err) {
-    await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-    throw err;
-  }
+    resolveDone();
+  });
+
+  timer = setTimeout(
+    () => {
+      child.kill();
+      fail(new Error("HLS generation timed out"));
+    },
+    6 * 60 * 60 * 1000,
+  );
+  poll = setInterval(() => {
+    if (settled) return;
+    fs.readFile(indexPath, "utf8", (err, text) => {
+      if (settled || err) return;
+      if (text.includes("#EXT-X-ENDLIST")) {
+        succeed();
+        return;
+      }
+      const segments = (text.match(/#EXTINF:/g) ?? []).length;
+      if (segments >= 2) succeed();
+    });
+  }, 100);
+
+  return { ready, done };
 }
 
 export interface EnsureHlsResult {
@@ -160,32 +280,64 @@ export async function ensureHlsPlaylist(
   config: AppConfig,
   env: MediaEnv,
   videoId: number,
-  signal?: AbortSignal,
+  _signal?: AbortSignal,
+  log?: (message: string) => void,
 ): Promise<EnsureHlsResult> {
   const pf = getPrimaryFile(db, videoId);
   if (!pf) throw Object.assign(new Error("Video not found"), { status: 404 });
   if (!pf.file)
     throw Object.assign(new Error("No playable file is present for this video"), { status: 404 });
-  const { transcode } = chooseStrategy(pf.video);
+  const transcode = hlsTranscode(pf.video);
   const key = hlsKey(videoId, pf.file.quick_hash, transcode);
   const dir = hlsDirForKey(config.dataDir, key);
   const indexPath = path.join(dir, "index.m3u8");
-  if (fs.existsSync(indexPath)) return { dir, key };
+  if (playlistComplete(indexPath)) return { dir, key };
 
-  let promise = inflight.get(key);
-  if (!promise) {
-    promise = generateHls(config, env, pf.file.path, transcode, dir, signal).finally(() => {
-      inflight.delete(key);
+  const slot = activeKey(config.dataDir, key);
+  let generation = inflight.get(slot);
+  if (!generation) {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+    await fs.promises.mkdir(dir, { recursive: true });
+    generation = startGeneration(env, String(pf.file.path), transcode, dir, log);
+    const entry = generation;
+    inflight.set(slot, entry);
+    void entry.done.finally(() => {
+      if (inflight.get(slot) === entry) inflight.delete(slot);
     });
-    inflight.set(key, promise);
   }
-  await promise;
+  await generation.ready;
   try {
     await evictHlsCache(config.dataDir, getSettings(db).cacheBudgetMb, key);
   } catch {
     // eviction is best-effort
   }
   return { dir, key };
+}
+
+export async function waitForHlsSegment(
+  dataDir: string,
+  key: string,
+  segmentPath: string,
+  timeoutMs = 20000,
+): Promise<boolean> {
+  const slot = activeKey(dataDir, key);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await fs.promises.access(segmentPath);
+      return true;
+    } catch {
+      // not written yet
+    }
+    if (!inflight.has(slot)) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  try {
+    await fs.promises.access(segmentPath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function directorySize(dir: string): Promise<number> {
@@ -231,6 +383,7 @@ export async function evictHlsCache(
   for (const item of items) {
     if (total <= budget) break;
     if (keepKey && item.name === keepKey) continue;
+    if (inflight.has(activeKey(dataDir, item.name))) continue;
     await fs.promises.rm(item.dir, { recursive: true, force: true }).catch(() => {});
     total -= item.size;
     removed++;

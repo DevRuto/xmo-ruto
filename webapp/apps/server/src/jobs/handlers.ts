@@ -2,8 +2,8 @@ import type { AppConfig, MediaEnv } from "../config";
 import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
 import type { Logger } from "../log";
-import { evictHlsCache } from "../media/hls";
-import { ingestVideo } from "../media/ingest";
+import { evictHlsCache, getPrimaryFile } from "../media/hls";
+import { probeAndUpdate } from "../media/ingest";
 import { ensureVideoSprite, ensureVideoThumb } from "../media/previews";
 import { pruneDerived } from "../scanner/prune";
 import { runScan } from "../scanner/scan";
@@ -33,17 +33,72 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     const videoIds = Array.isArray(raw)
       ? raw.filter((id): id is number => Number.isInteger(id) && id > 0)
       : [];
+    if (videoIds.length === 0) {
+      ctx.progress(1, "Imported 0 videos");
+      return;
+    }
+
+    const targets: { videoId: number; fileId: number; filePath: string; sizeBytes: number }[] = [];
+    for (const videoId of videoIds) {
+      const pf = getPrimaryFile(db, videoId);
+      if (!pf?.file) continue;
+      targets.push({
+        videoId,
+        fileId: Number(pf.file.id),
+        filePath: String(pf.file.path),
+        sizeBytes: Number(pf.file.size_bytes),
+      });
+    }
+
+    let probed = 0;
+    let nextProbe = 0;
+    const probeWorker = async () => {
+      while (true) {
+        const idx = nextProbe++;
+        if (idx >= targets.length) return;
+        ctx.throwIfAborted();
+        const target = targets[idx]!;
+        await probeAndUpdate({
+          db,
+          env,
+          videoId: target.videoId,
+          fileId: target.fileId,
+          filePath: target.filePath,
+          sizeBytes: target.sizeBytes,
+          log,
+          signal: ctx.signal,
+        });
+        probed++;
+        ctx.progress(
+          targets.length ? 0.15 * (probed / targets.length) : 0.15,
+          `Probing new videos ${probed}/${targets.length}`,
+        );
+      }
+    };
+    const probeWorkers = Math.max(1, Math.min(4, targets.length));
+    await Promise.all(Array.from({ length: probeWorkers }, () => probeWorker()));
+
     let done = 0;
     for (const videoId of videoIds) {
       ctx.throwIfAborted();
-      await ingestVideo({ db, config, env, log, videoId, signal: ctx.signal });
+      await ensureVideoThumb(db, config, env, videoId, ctx.signal);
       done++;
       ctx.progress(
-        videoIds.length ? done / videoIds.length : 1,
-        `Importing new videos ${done}/${videoIds.length}`,
+        videoIds.length ? 0.15 + 0.2 * (done / videoIds.length) : 0.35,
+        `Generating thumbnails ${done}/${videoIds.length}`,
       );
     }
-    ctx.progress(1, `Imported ${done} video${done === 1 ? "" : "s"}`);
+    done = 0;
+    for (const videoId of videoIds) {
+      ctx.throwIfAborted();
+      await ensureVideoSprite(db, config, env, videoId, ctx.signal);
+      done++;
+      ctx.progress(
+        videoIds.length ? 0.35 + 0.65 * (done / videoIds.length) : 1,
+        `Generating scrub previews ${done}/${videoIds.length}`,
+      );
+    }
+    ctx.progress(1, `Imported ${videoIds.length} video${videoIds.length === 1 ? "" : "s"}`);
     bus.publish({ type: "library" });
   });
 

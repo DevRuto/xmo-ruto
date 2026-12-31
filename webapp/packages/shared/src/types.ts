@@ -2,7 +2,7 @@ import type { FilenameMappingRule } from "./mapping";
 
 export type ThumbState = "pending" | "ready" | "failed";
 export type SpriteState = "pending" | "ready" | "failed";
-export type FileStatus = "present" | "missing";
+export type FileStatus = "present" | "missing" | "trashed";
 export type PlaybackStrategy = "direct" | "hls";
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
@@ -90,6 +90,21 @@ export interface VideoDetail extends VideoSummary {
   files: VideoFileDto[];
   markers: MarkerDto[];
   collectionIds: number[];
+}
+
+export interface TrashItemDto {
+  id: number;
+  title: string;
+  code: string;
+  details: string;
+  recordedAt: string | null;
+  durationMs: number | null;
+  sizeBytes: number;
+  thumbKey: string | null;
+  deletedAt: string;
+  tags: TagDto[];
+  creators: CreatorDto[];
+  files: VideoFileDto[];
 }
 
 export interface VideoListResult {
@@ -248,6 +263,7 @@ export interface RootStats {
 
 export interface StatsDto {
   videos: number;
+  trash: number;
   pendingFiles: number;
   durationMs: number;
   hours: number;

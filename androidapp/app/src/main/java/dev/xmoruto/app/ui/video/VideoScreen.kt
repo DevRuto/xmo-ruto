@@ -26,9 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,7 @@ import dev.xmoruto.app.ui.components.InfoRow
 import dev.xmoruto.app.ui.components.Kicker
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
+import dev.xmoruto.app.ui.components.PrimaryButton
 import dev.xmoruto.app.ui.components.ScreenHeader
 import dev.xmoruto.app.ui.components.SecondaryButton
 import dev.xmoruto.app.ui.components.SectionHeader
@@ -126,12 +130,19 @@ fun VideoScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playerHandle = remember(videoId) { PlayerHandle() }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(Surface0)) {
         VideoTopBar(
             title = state.video?.title.orEmpty(),
             saving = state.saving,
+            deleting = state.deleting,
+            canDelete = state.video != null,
             onBack = onBack,
+            onDelete = {
+                viewModel.dismissActionError()
+                showDelete = true
+            },
         )
 
         val video = state.video
@@ -271,10 +282,59 @@ fun VideoScreen(
             }
         }
     }
+
+    if (showDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!state.deleting) showDelete = false },
+            containerColor = Surface1,
+            title = {
+                Text("Move to trash", style = MaterialTheme.typography.headlineSmall, color = Ink)
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Move “${state.video?.title.orEmpty()}” to Trash? The file moves to the Trash folder and can be restored or permanently deleted later.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                    state.actionError?.let { message ->
+                        Spacer(Modifier.height(10.dp))
+                        ErrorBanner(message = message)
+                    }
+                }
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = if (state.deleting) "Moving…" else "Move to trash",
+                    onClick = {
+                        viewModel.moveToTrash {
+                            showDelete = false
+                            onBack()
+                        }
+                    },
+                    enabled = !state.deleting,
+                    loading = state.deleting,
+                    icon = Icons.Rounded.DeleteOutline,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }, enabled = !state.deleting) {
+                    Text("Cancel", color = TextMuted)
+                }
+            },
+        )
+    }
 }
 
 @Composable
-private fun VideoTopBar(title: String, saving: Boolean, onBack: () -> Unit) {
+private fun VideoTopBar(
+    title: String,
+    saving: Boolean,
+    deleting: Boolean,
+    canDelete: Boolean,
+    onBack: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -303,6 +363,23 @@ private fun VideoTopBar(title: String, saving: Boolean, onBack: () -> Unit) {
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(16.dp),
             )
+        }
+        if (canDelete) {
+            IconButton(onClick = onDelete, enabled = !deleting) {
+                if (deleting) {
+                    CircularProgressIndicator(
+                        color = Amber,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(17.dp),
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Move to trash",
+                        tint = TextPrimary,
+                    )
+                }
+            }
         }
     }
 }

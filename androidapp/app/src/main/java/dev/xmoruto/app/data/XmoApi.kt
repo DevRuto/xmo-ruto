@@ -106,6 +106,11 @@ class XmoApi(
     suspend fun updateVideo(id: Long, patch: VideoPatch): VideoDetail =
         send("PATCH", "/api/videos/$id", patch.toJson().toString())
 
+    suspend fun trashVideo(id: Long): OkResponse = send("DELETE", "/api/videos/$id")
+    suspend fun trash(): List<TrashItemDto> = get("/api/trash")
+    suspend fun restoreTrashVideo(id: Long): OkResponse = send("POST", "/api/trash/$id/restore", "{}")
+    suspend fun deleteTrashVideo(id: Long): OkResponse = send("DELETE", "/api/trash/$id")
+
     suspend fun progress(id: Long, positionMs: Long, completed: Boolean? = null): VideoDetail =
         send("POST", "/api/videos/$id/progress", json.encodeToString(ProgressBody(positionMs, completed)))
 

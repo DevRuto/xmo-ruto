@@ -116,6 +116,22 @@ data class VideoDetail(
 )
 
 @Serializable
+data class TrashItemDto(
+    val id: Long,
+    val title: String,
+    val code: String = "",
+    val details: String = "",
+    val recordedAt: String? = null,
+    val durationMs: Long? = null,
+    val sizeBytes: Long = 0,
+    val thumbKey: String? = null,
+    val deletedAt: String? = null,
+    val tags: List<TagDto> = emptyList(),
+    val creators: List<CreatorDto> = emptyList(),
+    val files: List<VideoFileDto> = emptyList(),
+)
+
+@Serializable
 data class VideoListResult(
     val videos: List<VideoSummary> = emptyList(),
     val total: Int = 0,
@@ -261,6 +277,7 @@ data class RootStats(
 @Serializable
 data class StatsDto(
     val videos: Int = 0,
+    val trash: Int = 0,
     val durationMs: Long = 0,
     val hours: Double = 0.0,
     val bytes: Long = 0,

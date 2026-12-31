@@ -15,6 +15,7 @@ import {
   Play,
   Settings,
   Tag,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
@@ -295,6 +296,14 @@ function RailContent({
         )}
 
         <GroupLabel collapsed={collapsed}>Manage</GroupLabel>
+        <RailLink
+          to="/trash"
+          icon={Trash2}
+          label="Trash"
+          count={stats?.trash}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
         <RailLink
           to="/settings"
           icon={Settings}

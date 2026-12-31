@@ -9,6 +9,7 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TagsPage } from "./pages/TagsPage";
+import { TrashPage } from "./pages/TrashPage";
 import { VideoPage } from "./pages/VideoPage";
 
 const rootRoute = createRootRoute({
@@ -70,6 +71,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const trashRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/trash",
+  component: TrashPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
@@ -80,6 +87,7 @@ const routeTree = rootRoute.addChildren([
   collectionsRoute,
   collectionRoute,
   settingsRoute,
+  trashRoute,
 ]);
 
 export const router = createRouter({

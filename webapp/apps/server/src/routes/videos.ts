@@ -9,7 +9,6 @@ import {
   bulkUpdateVideos,
   createMarker,
   deleteMarker,
-  deleteVideoRecord,
   getVideoDetail,
   getVideoSummary,
   listVideos,
@@ -21,6 +20,7 @@ import {
   updateVideo,
 } from "../db/videos";
 import { buildPlaybackInfo } from "../media/hls";
+import { trashVideo } from "../media/trash";
 import { badRequest, httpError, idParam, isForeignKeyError, jsonBody, notFound } from "./helpers";
 
 const patchVideoSchema = z.object({
@@ -132,9 +132,9 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     return c.json(requireVideo(ctx, id));
   });
 
-  app.delete("/api/videos/:id", (c) => {
+  app.delete("/api/videos/:id", async (c) => {
     const id = idParam(c);
-    if (!deleteVideoRecord(ctx.db, id)) throw notFound("Video not found");
+    if (!(await trashVideo(ctx.db, ctx.config, id))) throw notFound("Video not found");
     ctx.bus.publish({ type: "library" });
     return c.json({ ok: true });
   });
@@ -182,7 +182,9 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     const id = idParam(c);
     const summary = getVideoSummary(ctx.db, id);
     if (!summary) throw notFound("Video not found");
-    const info = buildPlaybackInfo(ctx.db, id);
+    const raw = (c.req.query("forceHls") ?? "").toLowerCase();
+    const forceHls = raw === "1" || raw === "true";
+    const info = buildPlaybackInfo(ctx.db, id, { forceHls });
     if (!info) throw httpError(404, "No playable file is present for this video");
     return c.json(info);
   });

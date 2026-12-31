@@ -289,8 +289,8 @@ export function VideoPage() {
               variant="ghost"
               size="icon"
               onClick={() => setDeleteOpen(true)}
-              title="Remove from catalog"
-              aria-label="Remove from catalog"
+              title="Move to trash"
+              aria-label="Move to trash"
             >
               <Trash2 className="h-4 w-4 text-zinc-400 hover:text-red-400" />
             </Button>
@@ -482,9 +482,9 @@ export function VideoPage() {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="Remove from catalog"
-        message={`Remove “${video.title}” from the catalog? The file on disk is not touched — a future scan will index it again.`}
-        confirmLabel="Remove"
+        title="Move to trash"
+        message={`Move “${video.title}” to Trash? The file is moved to the Trash folder and can be restored or permanently deleted later.`}
+        confirmLabel="Move to trash"
         danger
         busy={deleting}
         onConfirm={() => void confirmDelete()}

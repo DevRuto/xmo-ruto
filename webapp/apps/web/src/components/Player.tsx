@@ -41,9 +41,14 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const containerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
-  const playbackQuery = usePlayback(video.id);
+  const [forceHls, setForceHls] = useState(false);
+  const playbackQuery = usePlayback(video.id, forceHls);
   const { data: settings } = useSettings();
   const { muted: globalMuted } = usePrefs();
+
+  useEffect(() => {
+    setForceHls(false);
+  }, [video.id]);
 
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -367,7 +372,14 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   };
 
   const handleError = () => {
-    if (!videoRef.current?.error) return;
+    const el = videoRef.current;
+    if (!el?.error) return;
+    if (playbackQuery.data?.strategy === "direct" && !forceHls) {
+      setError(null);
+      setLoading(true);
+      setForceHls(true);
+      return;
+    }
     setError("The video could not be loaded.");
     setLoading(false);
   };

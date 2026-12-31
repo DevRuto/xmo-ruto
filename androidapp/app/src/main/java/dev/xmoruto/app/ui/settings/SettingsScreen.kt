@@ -109,6 +109,7 @@ fun SettingsScreen(
     onMuteChange: (Boolean) -> Unit,
     onPair: suspend (String, AuthMode, String, String) -> Result<HealthDto>,
     onForgetServer: () -> Unit,
+    onOpenTrash: () -> Unit = {},
     onCheckUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
 ) {
@@ -354,6 +355,26 @@ fun SettingsScreen(
                         JobRow(job)
                     }
                 }
+            }
+        }
+
+        item(key = "trash") {
+            SettingsCard(
+                kicker = "Manage",
+                title = "Trash",
+                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 14.dp),
+            ) {
+                Text(
+                    text = "Deleted videos move to the Trash folder on the server instead of being erased. Review them to restore a file or permanently delete it with its catalog record.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+                Spacer(Modifier.height(12.dp))
+                SecondaryButton(
+                    text = "Review trash",
+                    onClick = onOpenTrash,
+                    icon = Icons.Rounded.DeleteOutline,
+                )
             }
         }
 

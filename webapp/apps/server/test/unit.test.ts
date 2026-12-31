@@ -130,6 +130,21 @@ describe("playback strategy", () => {
     expect(hlsKey(3, "abcdef0123456789zz", false)).toBe("3-abcdef0123456789-c");
     expect(hlsKey(3, "abcdef0123456789zz", true)).toBe("3-abcdef0123456789-t");
   });
+
+  it("tries direct playback for unprobed browser containers and falls back to HLS otherwise", () => {
+    expect(chooseStrategy({}, "/media/clip.mp4")).toEqual({
+      strategy: "direct",
+      transcode: false,
+    });
+    expect(chooseStrategy({}, "/media/clip.webm")).toEqual({
+      strategy: "direct",
+      transcode: false,
+    });
+    expect(chooseStrategy({}, "/media/clip.mkv")).toEqual({
+      strategy: "hls",
+      transcode: true,
+    });
+  });
 });
 
 describe("partial file names", () => {

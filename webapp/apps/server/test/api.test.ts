@@ -13,6 +13,7 @@ import type {
   SettingsDto,
   StatsDto,
   TagDto,
+  TrashItemDto,
   VideoDetail,
   VideoListResult,
   VideoSummary,
@@ -65,7 +66,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(3);
+    expect(health.dbVersion).toBe(4);
   });
 
   it("adds a library root and scans the two clips", async () => {
@@ -182,6 +183,10 @@ describe("xmo-ruto server (integration)", () => {
     const info = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback`);
     expect(info.strategy).toBe("direct");
     expect(info.url).toBe(`/api/media/files/${info.fileId}/stream`);
+
+    const forced = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback?forceHls=1`);
+    expect(forced.strategy).toBe("hls");
+    expect(forced.transcoded).toBe(false);
 
     const full = await env.req(info.url);
     expect(full.status).toBe(200);
@@ -475,13 +480,41 @@ describe("xmo-ruto server (integration)", () => {
     await env.ctx.jobs.idle();
     expect((await env.json<JobDto>(`/api/jobs/${thumbJob.id}`)).status).toBe("done");
 
+    const originalPath = path.join(env.mediaDir, "sub", "holiday clip.mp4");
     const res = await env.req(`/api/videos/${other.id}`, { method: "DELETE" });
     expect(res.status).toBe(200);
-    const gone = await env.req(`/api/videos/${other.id}`);
-    expect(gone.status).toBe(404);
+    expect(fs.existsSync(originalPath)).toBe(false);
+
+    const trash = await env.json<TrashItemDto[]>("/api/trash");
+    expect(trash).toHaveLength(1);
+    expect(trash[0]!.id).toBe(other.id);
+    expect(trash[0]!.deletedAt).toBeTruthy();
+    expect(trash[0]!.files[0]!.status).toBe("trashed");
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(other.id)))).toBe(true);
+
+    const trashedGone = await env.req(`/api/videos/${other.id}`);
+    expect(trashedGone.status).toBe(404);
     const remaining = await env.json<VideoListResult>("/api/videos");
     expect(remaining.total).toBe(1);
     expect(remaining.videos[0]!.id).toBe(replay.id);
+    const stats = await env.json<StatsDto>("/api/stats");
+    expect(stats.videos).toBe(1);
+    expect(stats.trash).toBe(1);
+
+    const restored = await post(`/api/trash/${other.id}/restore`, {});
+    expect(restored.ok).toBe(true);
+    expect(fs.existsSync(originalPath)).toBe(true);
+    expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
+    expect((await env.req(`/api/videos/${other.id}`)).status).toBe(200);
+
+    expect((await env.req(`/api/videos/${other.id}`, { method: "DELETE" })).status).toBe(200);
+    const permanent = await del(`/api/trash/${other.id}`);
+    expect(permanent.ok).toBe(true);
+    expect(fs.existsSync(originalPath)).toBe(false);
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(other.id)))).toBe(false);
+    expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
+    expect((await env.req(`/api/videos/${other.id}`)).status).toBe(404);
+    expect((await env.json<VideoListResult>("/api/videos")).total).toBe(1);
 
     const logs = await env.json<JobDto[]>("/api/jobs?limit=5");
     expect(logs.length).toBeGreaterThan(0);

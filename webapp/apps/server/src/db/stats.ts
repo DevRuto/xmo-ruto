@@ -24,6 +24,10 @@ export function getStats(db: Db): StatsDto {
   const count = (table: "tags" | "creators" | "collections" | "markers") =>
     Number((db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as any).c);
 
+  const trash = Number(
+    (db.prepare("SELECT COUNT(*) AS c FROM videos WHERE deleted_at IS NOT NULL").get() as any).c ??
+      0,
+  );
   const durationMs = Number(row.duration_ms ?? 0);
   const roots = listRoots(db);
   const thumbsStmt = db.prepare(
@@ -58,6 +62,7 @@ export function getStats(db: Db): StatsDto {
 
   return {
     videos: Number(row.videos ?? 0),
+    trash,
     pendingFiles: Number(
       (db.prepare("SELECT COUNT(*) AS c FROM pending_files WHERE ignored = 0").get() as any).c ?? 0,
     ),

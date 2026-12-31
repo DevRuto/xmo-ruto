@@ -26,6 +26,7 @@ data class VideoUiState(
     val error: String? = null,
     val actionError: String? = null,
     val saving: Boolean = false,
+    val deleting: Boolean = false,
 )
 
 class VideoViewModel(
@@ -136,6 +137,22 @@ class VideoViewModel(
                 throw error
             } catch (error: Exception) {
                 _state.update { it.copy(saving = false, actionError = errorText(error)) }
+            }
+        }
+    }
+
+    fun moveToTrash(onMoved: () -> Unit) {
+        if (_state.value.deleting) return
+        _state.update { it.copy(deleting = true, actionError = null) }
+        viewModelScope.launch {
+            try {
+                api.trashVideo(videoId)
+                _state.update { it.copy(deleting = false) }
+                onMoved()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(deleting = false, actionError = errorText(error)) }
             }
         }
     }

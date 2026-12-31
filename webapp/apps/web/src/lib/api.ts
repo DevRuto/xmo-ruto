@@ -17,6 +17,7 @@ import {
   type SettingsDto,
   type StatsDto,
   type TagDto,
+  type TrashItemDto,
   type UserDto,
   type VideoDetail,
   type VideoFilter,
@@ -138,6 +139,11 @@ export const api = {
   patchVideo: (id: number, patch: VideoPatchBody) =>
     request<VideoDetail>(`/api/videos/${id}`, jsonInit("PATCH", patch)),
   deleteVideo: (id: number) => request<{ ok: boolean }>(`/api/videos/${id}`, { method: "DELETE" }),
+  trash: () => request<TrashItemDto[]>("/api/trash"),
+  restoreTrashVideo: (id: number) =>
+    request<{ ok: boolean }>(`/api/trash/${id}/restore`, { method: "POST" }),
+  deleteTrashVideo: (id: number) =>
+    request<{ ok: boolean }>(`/api/trash/${id}`, { method: "DELETE" }),
   bulk: (body: BulkBody) =>
     request<{ updated: number }>("/api/videos/bulk", jsonInit("POST", body)),
   progress: (id: number, body: { positionMs: number; completed?: boolean }) =>
@@ -145,7 +151,8 @@ export const api = {
   played: (id: number) => request<VideoDetail>(`/api/videos/${id}/played`, { method: "POST" }),
   reparse: (id: number) => request<VideoDetail>(`/api/videos/${id}/reparse`, { method: "POST" }),
   similar: (id: number) => request<{ items: VideoSummary[] }>(`/api/videos/${id}/similar`),
-  playback: (id: number) => request<PlaybackInfo>(`/api/videos/${id}/playback`),
+  playback: (id: number, forceHls = false) =>
+    request<PlaybackInfo>(`/api/videos/${id}/playback${forceHls ? "?forceHls=1" : ""}`),
 
   createMarker: (
     videoId: number,

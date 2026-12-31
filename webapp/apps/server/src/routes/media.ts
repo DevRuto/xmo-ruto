@@ -6,11 +6,12 @@ import type { Hono } from "hono";
 import type { AppContext } from "../bootstrap";
 import { listRoots } from "../db/misc";
 import {
-  chooseStrategy,
   ensureHlsPlaylist,
   getPrimaryFile,
   hlsDirForKey,
   hlsKey,
+  hlsTranscode,
+  waitForHlsSegment,
 } from "../media/hls";
 import { spriteSheetPath, thumbFilePath } from "../media/previews";
 import { isPathInside } from "../paths";
@@ -74,9 +75,7 @@ function streamFileResponse(
 export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
   app.get("/api/media/thumbs/:id", async (c) => {
     const id = idParam(c);
-    const row = ctx.db
-      .prepare("SELECT thumb_key FROM videos WHERE id = ? AND deleted_at IS NULL")
-      .get(id) as any;
+    const row = ctx.db.prepare("SELECT thumb_key FROM videos WHERE id = ?").get(id) as any;
     if (!row?.thumb_key) throw notFound("Thumbnail not available");
     const filePath = thumbFilePath(ctx.config, row.thumb_key);
     let buf: Buffer;
@@ -188,7 +187,14 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
 
     if (name === "index.m3u8") {
       try {
-        const { dir } = await ensureHlsPlaylist(ctx.db, ctx.config, ctx.env, videoId);
+        const { dir } = await ensureHlsPlaylist(
+          ctx.db,
+          ctx.config,
+          ctx.env,
+          videoId,
+          c.req.raw.signal,
+          (message) => ctx.log.warn(message),
+        );
         const buf = await fs.promises.readFile(path.join(dir, "index.m3u8"));
         return new Response(new Uint8Array(buf), {
           status: 200,
@@ -211,14 +217,20 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
     if (!pf?.file) {
       throw httpError(404, "No playable file is present for this video");
     }
-    const { transcode } = chooseStrategy(pf.video);
+    const transcode = hlsTranscode(pf.video);
     const key = hlsKey(videoId, pf.file.quick_hash, transcode);
     const segmentPath = path.join(hlsDirForKey(ctx.config.dataDir, key), name);
     let stat: fs.Stats;
     try {
       stat = await fs.promises.stat(segmentPath);
     } catch {
-      throw notFound("Segment not found");
+      const ready = await waitForHlsSegment(ctx.config.dataDir, key, segmentPath);
+      if (!ready) throw notFound("Segment not found");
+      try {
+        stat = await fs.promises.stat(segmentPath);
+      } catch {
+        throw notFound("Segment not found");
+      }
     }
     return streamFileResponse(segmentPath, 0, stat.size - 1, 200, {
       "Content-Type": "video/mp2t",

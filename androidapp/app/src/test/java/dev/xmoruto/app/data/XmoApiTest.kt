@@ -315,6 +315,49 @@ class XmoApiTest {
     }
 
     @Test
+    fun trashEndpointsDecodeItemsAndUseExpectedVerbs() = runBlocking {
+        enqueue(
+            200,
+            """
+            [
+              {
+                "id": 4, "title": "Old clip", "code": "ABC-1", "sizeBytes": 2048,
+                "deletedAt": "2026-12-31T10:00:00.000Z", "thumbKey": "v4",
+                "files": [
+                  { "id": 9, "videoId": 4, "path": "/videos/Old clip.mkv", "status": "trashed", "isPrimary": true }
+                ]
+              }
+            ]
+            """.trimIndent(),
+        )
+        enqueue(200, """{"ok":true}""")
+        enqueue(200, """{"ok":true}""")
+        enqueue(200, """{"ok":true}""")
+
+        val items = api.trash()
+        assertEquals("/api/trash", takeRequest().path)
+        assertEquals("Old clip", items.single().title)
+        assertEquals("ABC-1", items.single().code)
+        assertEquals("2026-12-31T10:00:00.000Z", items.single().deletedAt)
+        assertEquals("trashed", items.single().files.single().status)
+
+        api.trashVideo(4)
+        val trashRequest = takeRequest()
+        assertEquals("DELETE", trashRequest.method)
+        assertEquals("/api/videos/4", trashRequest.path)
+
+        api.restoreTrashVideo(4)
+        val restoreRequest = takeRequest()
+        assertEquals("POST", restoreRequest.method)
+        assertEquals("/api/trash/4/restore", restoreRequest.path)
+
+        api.deleteTrashVideo(4)
+        val deleteRequest = takeRequest()
+        assertEquals("DELETE", deleteRequest.method)
+        assertEquals("/api/trash/4", deleteRequest.path)
+    }
+
+    @Test
     fun downloadReleaseStreamsToFile() = runBlocking {
         enqueue(200, "APK-CONTENT")
         val dir = File(System.getProperty("java.io.tmpdir"), "xmo-api-test-${System.nanoTime()}")

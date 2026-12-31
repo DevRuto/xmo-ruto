@@ -63,6 +63,8 @@ import dev.xmoruto.app.ui.library.LibraryScreen
 import dev.xmoruto.app.ui.library.LibraryViewModel
 import dev.xmoruto.app.ui.settings.SettingsScreen
 import dev.xmoruto.app.ui.settings.SettingsViewModel
+import dev.xmoruto.app.ui.trash.TrashScreen
+import dev.xmoruto.app.ui.trash.TrashViewModel
 import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.AmberSoft
 import dev.xmoruto.app.ui.theme.Ink
@@ -228,8 +230,22 @@ fun AppRoot(
                     onMuteChange = appViewModel::setMutePlayback,
                     onPair = appViewModel::pair,
                     onForgetServer = appViewModel::clearServer,
+                    onOpenTrash = { navController.navigate("trash") },
                     onCheckUpdate = { appViewModel.checkForUpdates(manual = true) },
                     onInstallUpdate = appViewModel::downloadUpdate,
+                )
+            }
+
+            composable("trash") {
+                val viewModel = rememberAppViewModel("trash:$baseUrl") { TrashViewModel(it.api) }
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                TrashScreen(
+                    state = state,
+                    baseUrl = baseUrl,
+                    onBack = { navController.popBackStack() },
+                    onRefresh = viewModel::refresh,
+                    onRestore = viewModel::restore,
+                    onDeleteForever = viewModel::deleteForever,
                 )
             }
 

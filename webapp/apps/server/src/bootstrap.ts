@@ -3,7 +3,7 @@ import { type AppConfig, dataPaths, type MediaEnv, mediaEnv } from "./config";
 import { ensureInitialUser } from "./db/auth";
 import { type Db, openDatabase } from "./db/database";
 import { migrate } from "./db/migrations";
-import { markInterruptedJobs } from "./db/misc";
+import { listVideoIdsNeedingIngest, markInterruptedJobs } from "./db/misc";
 import { EventBus } from "./jobs/bus";
 import { registerJobHandlers } from "./jobs/handlers";
 import { JobQueue } from "./jobs/queue";
@@ -28,6 +28,7 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
     dataPaths.thumbs(config.dataDir),
     dataPaths.sprites(config.dataDir),
     dataPaths.hls(config.dataDir),
+    dataPaths.trash(config.dataDir),
     dataPaths.tmp(config.dataDir),
     dataPaths.androidReleases(config.dataDir),
   ]) {
@@ -43,6 +44,8 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
   const jobs = new JobQueue(db, bus, log);
   registerJobHandlers({ db, config, env, log, jobs, bus });
   markInterruptedJobs(db);
+  const ingestIds = listVideoIdsNeedingIngest(db);
+  if (ingestIds.length > 0) jobs.enqueue("ingest", { videoIds: ingestIds });
 
   return {
     db,

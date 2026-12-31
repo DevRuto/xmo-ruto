@@ -99,6 +99,7 @@ export function listRoots(db: Db): LibraryRootDto[] {
     let fileCount = 0;
     let missingCount = 0;
     for (const file of files) {
+      if (file.status === "trashed") continue;
       if (isPathInside(root.path, file.path)) {
         fileCount++;
         if (file.status === "missing") missingCount++;
@@ -259,6 +260,19 @@ export function markInterruptedJobs(db: Db): void {
   db.prepare(
     "UPDATE jobs SET status = 'error', error = 'Interrupted by server restart', finished_at = ? WHERE status IN ('queued', 'running')",
   ).run(nowIso());
+}
+
+export function listVideoIdsNeedingIngest(db: Db): number[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT v.id FROM videos v
+       JOIN files f ON f.video_id = v.id AND f.is_primary = 1 AND f.status = 'present'
+       WHERE v.deleted_at IS NULL
+         AND (f.probed_json IS NULL OR v.thumb_state = 'pending' OR v.sprite_state = 'pending')
+       ORDER BY v.id`,
+    )
+    .all() as { id: number }[];
+  return rows.map((row) => Number(row.id));
 }
 
 export function pruneOldJobs(db: Db, keep = 200): void {

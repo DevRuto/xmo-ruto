@@ -14,6 +14,7 @@ The app is a standalone Gradle project and does not import anything from `webapp
 - **Collections** — browse, create, open and delete collections; play or open their videos in the shared grid.
 - **Media3 ExoPlayer with OkHttp datasource** handles the playback strategy returned by `/api/videos/:id/playback`, sending the saved Authorization header for HLS playlists/segments and direct Range streams. Resume position, automatic play count on first playback, periodic progress saves, completion reset, pause/seek controls and a "Jump / Start over" resume strip.
 - **Metadata** — star, rate 1–5, mark played, and inspect technical details.
+- **Trash** — move a video from its detail screen to the server's Trash folder, then review it under Settings → Trash to restore the file to its original path or delete it forever (file and catalog record).
 - **Jobs** — trigger library scan, thumbnail rebuild, sprite rebuild and cache cleanup; watch active progress and recent job history, and cancel the active job.
 - **Preferences** — blur previews (press and hold a card to peek) and start playback muted; both persist on-device.
 - **Replay-deck identity** — warm graphite, amber signal colour, mint status accents, Bricolage Grotesque display type and JetBrains Mono labels, bundled as variable fonts under the SIL Open Font License (see `licenses/`).

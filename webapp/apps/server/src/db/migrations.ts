@@ -239,6 +239,14 @@ CREATE TABLE android_releases (
   sha256 TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+      `,
+  },
+  {
+    version: 4,
+    name: "trash",
+    sql: `
+ALTER TABLE files ADD COLUMN trash_path TEXT;
+CREATE INDEX idx_videos_deleted_at ON videos(deleted_at);
 `,
   },
 ];
