@@ -28,6 +28,7 @@ const LIBRARY_KEYS = [
   "savedFilters",
   "roots",
   "similar",
+  "stats",
 ];
 
 export function EventsProvider({ children }: { children: ReactNode }) {

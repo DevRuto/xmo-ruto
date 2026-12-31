@@ -149,3 +149,14 @@ export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
 }
+
+const countFormatter = new Intl.NumberFormat("en-US");
+
+export function formatCount(value: number): string {
+  return countFormatter.format(value);
+}
+
+export function formatHours(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return "0";
+  return hours >= 100 ? String(Math.round(hours)) : hours.toFixed(1).replace(/\.0$/, "");
+}

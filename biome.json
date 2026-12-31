@@ -9,7 +9,10 @@
       "!**/videos",
       "!**/package-lock.json",
       "!**/coverage",
-      "!**/*.md"
+      "!**/*.md",
+      "!**/demo.htm",
+      "!**/demo_files",
+      "!**/performers.json"
     ]
   },
   "formatter": {
@@ -30,7 +33,8 @@
         "noArrayIndexKey": "off"
       },
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off"
       },
       "a11y": {
         "useSemanticElements": "off",

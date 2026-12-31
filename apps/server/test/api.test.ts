@@ -1,4 +1,4 @@
-import fs from "node:fs";
+﻿import fs from "node:fs";
 import path from "node:path";
 import type {
   CollectionDetail,
@@ -8,6 +8,7 @@ import type {
   LibraryRootDto,
   PlaybackInfo,
   SavedFilterDto,
+  StatsDto,
   TagDto,
   VideoDetail,
   VideoListResult,
@@ -247,6 +248,11 @@ describe("xmo-ruto server (integration)", () => {
     expect(byTag.total).toBe(1);
     expect(byTag.videos[0]!.id).toBe(replay.id);
 
+    const byRoot = await env.json<VideoListResult>(`/api/videos?rootId=${root.id}`);
+    expect(byRoot.total).toBe(2);
+    const byMissingRoot = await env.json<VideoListResult>("/api/videos?rootId=9999");
+    expect(byMissingRoot.total).toBe(0);
+
     const excluded = await env.json<VideoListResult>(`/api/videos?tagsExclude=${tag.id}`);
     expect(excluded.total).toBe(1);
     expect(excluded.videos[0]!.id).toBe(other.id);
@@ -307,12 +313,16 @@ describe("xmo-ruto server (integration)", () => {
 
     const progress = await post(`/api/videos/${replay.id}/progress`, { positionMs: 1234 });
     expect(progress.resumeMs).toBe(1234);
+    const inProgress = await env.json<VideoListResult>("/api/videos?inProgress=true");
+    expect(inProgress.videos.map((v) => v.id)).toEqual([replay.id]);
 
     const played = await post(`/api/videos/${replay.id}/played`);
     expect(played.playCount).toBe(1);
     expect(played.lastPlayedAt).toBeTruthy();
     const playedFilter = await env.json<VideoListResult>("/api/videos?played=true");
     expect(playedFilter.videos.map((v) => v.id)).toEqual([replay.id]);
+    const byLastPlayed = await env.json<VideoListResult>("/api/videos?sort=lastPlayed&order=desc");
+    expect(byLastPlayed.videos[0]!.id).toBe(replay.id);
 
     const reset = await post(`/api/videos/${replay.id}/progress`, {
       positionMs: 2000,
@@ -431,6 +441,22 @@ describe("xmo-ruto server (integration)", () => {
     expect(finished.message).toContain("0 added, 0 updated");
     const after = await env.json<VideoListResult>("/api/videos");
     expect(after.total).toBe(before.total);
+  });
+
+  it("reports library stats for the home page", async () => {
+    await post(`/api/videos/${replay.id}/progress`, { positionMs: 1500 });
+    const stats = await env.json<StatsDto>("/api/stats");
+    expect(stats.videos).toBe(2);
+    expect(stats.hours).toBeGreaterThan(0);
+    expect(stats.bytes).toBeGreaterThan(0);
+    expect(stats.plays).toBeGreaterThanOrEqual(1);
+    expect(stats.favorites).toBeGreaterThanOrEqual(1);
+    expect(stats.inProgress).toBeGreaterThanOrEqual(1);
+    expect(stats.tags).toBeGreaterThan(0);
+    expect(stats.roots).toHaveLength(1);
+    expect(stats.roots[0]!.id).toBe(root.id);
+    expect(stats.roots[0]!.videos).toBe(2);
+    expect(stats.roots[0]!.thumbs.length).toBeGreaterThanOrEqual(1);
   });
 
   it("runs maintenance jobs and deletes videos from the catalog", async () => {

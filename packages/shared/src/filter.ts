@@ -3,6 +3,7 @@ import { z } from "zod";
 export const SORT_FIELDS = [
   "added",
   "recorded",
+  "lastPlayed",
   "title",
   "duration",
   "rating",
@@ -14,6 +15,7 @@ export type SortField = (typeof SORT_FIELDS)[number];
 export const SORT_LABELS: Record<SortField, string> = {
   added: "Date added",
   recorded: "Recorded date",
+  lastPlayed: "Last played",
   title: "Title",
   duration: "Duration",
   rating: "Rating",
@@ -34,6 +36,8 @@ export const videoFilterSchema = z.object({
   ratingMax: z.number().min(0).max(5).optional(),
   favorite: z.boolean().optional(),
   played: z.boolean().optional(),
+  inProgress: z.boolean().optional(),
+  rootId: z.number().int().positive().optional(),
   hasMarkers: z.boolean().optional(),
   minDurationMs: z.number().int().min(0).optional(),
   maxDurationMs: z.number().int().min(0).optional(),
@@ -63,6 +67,8 @@ const FILTER_KEYS = new Set([
   "ratingMax",
   "favorite",
   "played",
+  "inProgress",
+  "rootId",
   "hasMarkers",
   "minDurationMs",
   "maxDurationMs",
@@ -124,6 +130,11 @@ function parseBool(value: unknown): boolean | undefined {
   return undefined;
 }
 
+function parsePositiveInt(value: unknown): number | undefined {
+  const n = parseNumber(value, 1);
+  return n !== undefined && Number.isInteger(n) ? n : undefined;
+}
+
 function parseDateParam(value: unknown): string | undefined {
   const s = first(value);
   if (!s) return undefined;
@@ -150,6 +161,8 @@ export function decodeVideoFilter(raw: RawFilterInput | QueryParamsLike): VideoF
     ratingMax: parseNumber(src.ratingMax, 0, 5),
     favorite: parseBool(src.favorite),
     played: parseBool(src.played),
+    inProgress: parseBool(src.inProgress),
+    rootId: parsePositiveInt(src.rootId),
     hasMarkers: parseBool(src.hasMarkers),
     minDurationMs: parseNumber(src.minDurationMs, 0),
     maxDurationMs: parseNumber(src.maxDurationMs, 0),
@@ -185,6 +198,8 @@ export function encodeVideoFilter(filter: Partial<VideoFilter>): Record<string, 
   if (filter.ratingMax !== undefined) out.ratingMax = String(filter.ratingMax);
   if (filter.favorite !== undefined) out.favorite = String(filter.favorite);
   if (filter.played !== undefined) out.played = String(filter.played);
+  if (filter.inProgress !== undefined) out.inProgress = String(filter.inProgress);
+  if (filter.rootId !== undefined) out.rootId = String(filter.rootId);
   if (filter.hasMarkers !== undefined) out.hasMarkers = String(filter.hasMarkers);
   if (filter.minDurationMs !== undefined) out.minDurationMs = String(filter.minDurationMs);
   if (filter.maxDurationMs !== undefined) out.maxDurationMs = String(filter.maxDurationMs);
@@ -246,6 +261,8 @@ export function countActiveFilters(filter: VideoFilter): number {
   if (filter.ratingMax !== undefined) n++;
   if (filter.favorite !== undefined) n++;
   if (filter.played !== undefined) n++;
+  if (filter.inProgress !== undefined) n++;
+  if (filter.rootId !== undefined) n++;
   if (filter.hasMarkers !== undefined) n++;
   if (filter.minDurationMs !== undefined) n++;
   if (filter.maxDurationMs !== undefined) n++;

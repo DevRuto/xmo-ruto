@@ -130,7 +130,7 @@ export function VideoPage() {
             errorMessage(videoQuery.error) || "It may have been removed from the catalog."
           }
           action={
-            <Link to="/" className="btn btn-primary btn-md">
+            <Link to="/library" className="btn btn-primary btn-md">
               Back to library
             </Link>
           }
@@ -206,7 +206,7 @@ export function VideoPage() {
     try {
       await api.deleteVideo(id);
       invalidate();
-      void navigate({ to: "/" });
+      void navigate({ to: "/library" });
     } catch (err) {
       setError(errorMessage(err));
       setDeleting(false);
@@ -224,7 +224,7 @@ export function VideoPage() {
       <div className="mx-auto max-w-[1600px] px-6 pb-16 pt-5">
         <div className="mb-5 flex flex-wrap items-start gap-3">
           <Link
-            to="/"
+            to="/library"
             className="btn btn-ghost btn-icon-sm mt-1"
             aria-label="Back to library"
             title="Back to library"

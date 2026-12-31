@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { CollectionPage } from "./pages/CollectionPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
 import { CreatorsPage } from "./pages/CreatorsPage";
+import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TagsPage } from "./pages/TagsPage";
@@ -16,6 +17,12 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  component: HomePage,
+});
+
+const libraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/library",
   validateSearch: (search: Record<string, unknown>) => normalizeSearch(search),
   component: LibraryPage,
 });
@@ -58,6 +65,7 @@ const settingsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  libraryRoute,
   videoRoute,
   tagsRoute,
   creatorsRoute,

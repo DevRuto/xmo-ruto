@@ -188,7 +188,7 @@ export function CreatorsPage() {
                   >
                     <td className="px-3 py-2.5">
                       <Link
-                        to="/"
+                        to="/library"
                         search={{ creators: String(creator.id) }}
                         className="font-medium text-zinc-100 hover:text-indigo-300"
                       >
@@ -197,7 +197,7 @@ export function CreatorsPage() {
                     </td>
                     <td className="px-3 py-2.5">
                       <Link
-                        to="/"
+                        to="/library"
                         search={{ creators: String(creator.id) }}
                         className="text-zinc-400 hover:text-indigo-300"
                       >

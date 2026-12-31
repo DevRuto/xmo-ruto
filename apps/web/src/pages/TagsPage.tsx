@@ -240,7 +240,7 @@ export function TagsPage() {
                   <tr key={tag.id} className="row-hover border-b border-line-soft last:border-b-0">
                     <td className="px-3 py-2.5">
                       <Link
-                        to="/"
+                        to="/library"
                         search={{ tagsAll: String(tag.id) }}
                         className="inline-flex items-center gap-2 font-medium text-zinc-100 hover:text-indigo-300"
                       >
@@ -250,7 +250,7 @@ export function TagsPage() {
                     </td>
                     <td className="px-3 py-2.5">
                       <Link
-                        to="/"
+                        to="/library"
                         search={{ tagsAll: String(tag.id) }}
                         className="text-zinc-400 hover:text-indigo-300"
                       >

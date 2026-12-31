@@ -65,7 +65,7 @@ export function LibraryPage() {
   const ffmpegMissing = health ? !health.ffmpeg.available : false;
 
   const setFilter = (next: VideoFilter) => {
-    void navigate({ to: "/", search: encodeVideoFilter(next) });
+    void navigate({ to: "/library", search: encodeVideoFilter(next) });
   };
 
   const updateFilter = (patch: Partial<VideoFilter>) => {

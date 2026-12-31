@@ -170,6 +170,35 @@ export interface HealthDto {
   activeJob: JobDto | null;
 }
 
+export interface RootThumb {
+  videoId: number;
+  thumbKey: string;
+}
+
+export interface RootStats {
+  id: number;
+  name: string;
+  path: string;
+  videos: number;
+  missing: number;
+  thumbs: RootThumb[];
+}
+
+export interface StatsDto {
+  videos: number;
+  durationMs: number;
+  hours: number;
+  bytes: number;
+  plays: number;
+  favorites: number;
+  inProgress: number;
+  tags: number;
+  creators: number;
+  collections: number;
+  markers: number;
+  roots: RootStats[];
+}
+
 export interface ServerEvent {
   type: "job" | "job.done" | "library" | "hello" | "ping";
   job?: JobDto;

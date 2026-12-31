@@ -82,6 +82,10 @@ export function useSettings() {
   return useQuery({ queryKey: ["settings"], queryFn: api.settings });
 }
 
+export function useStats() {
+  return useQuery({ queryKey: ["stats"], queryFn: api.stats });
+}
+
 export function useInvalidateLibrary() {
   const qc = useQueryClient();
   return useCallback(() => {
@@ -97,6 +101,7 @@ export function useInvalidateLibrary() {
           "savedFilters",
           "similar",
           "jobs",
+          "stats",
         ].includes(String(query.queryKey[0])),
     });
   }, [qc]);

@@ -11,6 +11,7 @@ import {
   type SavedFilterDto,
   type SettingsDto,
   type SimilarVideo,
+  type StatsDto,
   type TagDto,
   type VideoDetail,
   type VideoFilter,
@@ -83,6 +84,7 @@ export interface BulkBody {
 
 export const api = {
   health: () => request<HealthDto>("/api/health"),
+  stats: () => request<StatsDto>("/api/stats"),
   settings: () => request<SettingsDto>("/api/settings"),
   updateSettings: (patch: Partial<SettingsDto>) =>
     request<SettingsDto>("/api/settings", jsonInit("PATCH", patch)),

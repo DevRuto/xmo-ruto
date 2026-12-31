@@ -1,6 +1,6 @@
 import type { VideoFilter } from "@xmo/shared";
 import { tagColor } from "../lib/format";
-import { useCollections, useCreators, useTags } from "../lib/queries";
+import { useCollections, useCreators, useRoots, useTags } from "../lib/queries";
 import { MultiPicker, type PickerOption } from "./Picker";
 import { Input, Select } from "./ui";
 
@@ -23,6 +23,7 @@ export function FilterPanel({
   const { data: tags = [] } = useTags();
   const { data: creators = [] } = useCreators();
   const { data: collections = [] } = useCollections();
+  const { data: roots = [] } = useRoots();
 
   const tagOptions: PickerOption[] = tags.map((tag) => ({
     id: tag.id,
@@ -186,16 +187,45 @@ export function FilterPanel({
         </Cell>
         <Cell title="Watch state">
           <Select
-            value={filter.played === undefined ? "" : filter.played ? "true" : "false"}
-            onChange={(event) =>
-              update({
-                played: event.target.value === "" ? undefined : event.target.value === "true",
-              })
+            value={
+              filter.inProgress
+                ? "inProgress"
+                : filter.played === undefined
+                  ? ""
+                  : filter.played
+                    ? "played"
+                    : "unplayed"
             }
+            onChange={(event) => {
+              const value = event.target.value;
+              update({
+                played: value === "played" ? true : value === "unplayed" ? false : undefined,
+                inProgress: value === "inProgress" ? true : undefined,
+              });
+            }}
           >
             <option value="">Any</option>
-            <option value="true">Played</option>
-            <option value="false">Unplayed</option>
+            <option value="played">Played</option>
+            <option value="unplayed">Unplayed</option>
+            <option value="inProgress">In progress</option>
+          </Select>
+        </Cell>
+        <Cell title="Folder">
+          <Select
+            value={filter.rootId !== undefined ? String(filter.rootId) : ""}
+            onChange={(event) =>
+              update({
+                rootId: event.target.value === "" ? undefined : Number(event.target.value),
+              })
+            }
+            aria-label="Library folder"
+          >
+            <option value="">All folders</option>
+            {roots.map((root) => (
+              <option key={root.id} value={root.id}>
+                {root.name}
+              </option>
+            ))}
           </Select>
         </Cell>
         <Cell title="Markers">

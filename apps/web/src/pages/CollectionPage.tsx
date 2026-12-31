@@ -215,7 +215,7 @@ export function CollectionPage() {
             title="This collection is empty"
             description="Add videos from a video page or select several in the library and use “Collection” in the bulk bar."
             action={
-              <Link to="/" className="btn btn-primary btn-md">
+              <Link to="/library" className="btn btn-primary btn-md">
                 Go to library
               </Link>
             }

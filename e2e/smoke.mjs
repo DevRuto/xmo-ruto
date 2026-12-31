@@ -1,9 +1,9 @@
-import fs from "node:fs";
+﻿import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
 /**
- * Browser smoke test against a running xmo-ruto server (use the Edge/Chrome already installed).
+ * Browser smoke test against a running xmo-ruto server (uses the installed Edge/Chrome).
  * Usage: XMO_BASE_URL=http://127.0.0.1:8420 node e2e/smoke.mjs
  * Screenshots are written to e2e/screenshots/.
  */
@@ -59,40 +59,97 @@ const shot = async (name) => {
 };
 
 try {
-  console.log(`\nLibrary (${BASE}/)`);
+  // ---------------------------------------------------------------- Home
+  console.log(`\nHome (${BASE}/)`);
   await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
-  await page.waitForSelector("h1:text('Library')");
-  if ((await page.locator("a[href^='/videos/']").count()) === 0) {
-    console.log("  (no videos indexed — skipping library/video checks)");
+  await page.waitForSelector("h1");
+  const hasVideos = (await page.locator("a[href^='/videos/']").count()) > 0;
+  await page.waitForTimeout(500);
+  await shot("00-home");
+
+  if (!hasVideos) {
+    console.log("  (no videos indexed â€” skipping home/library/video checks)");
   } else {
+    const homeCards = page.locator("a[href^='/videos/']");
+    check((await homeCards.count()) >= 1, `home renders ${await homeCards.count()} piece card(s)`);
+    check((await page.locator("h2:text('Random')").count()) > 0, "home has a Random section");
+    const firstBox = await homeCards.first().boundingBox();
+    if (firstBox) {
+      await page.mouse.move(
+        firstBox.x + firstBox.width * 0.25,
+        firstBox.y + firstBox.height * 0.45,
+      );
+      await page.waitForTimeout(120);
+      await page.mouse.move(
+        firstBox.x + firstBox.width * 0.72,
+        firstBox.y + firstBox.height * 0.45,
+      );
+      await page.waitForTimeout(300);
+      await shot("01-home-hover-scrub");
+      await page.mouse.move(10, 10);
+    }
+    // Scroll to the folders ("rooms") section.
+    await page.evaluate(() => {
+      const main = document.querySelector(".h-full.overflow-y-auto");
+      if (main) main.scrollTo({ top: main.scrollHeight });
+    });
+    await page.waitForTimeout(500);
+    await shot("02-home-folders");
+
+    // Blur previews toggle.
+    const blurButton = page.getByRole("button", { name: "Blur previews until hovered" });
+    if ((await blurButton.count()) > 0) {
+      await blurButton.first().click();
+      await page.waitForTimeout(250);
+      const blurOn = await page.evaluate(() => document.documentElement.dataset.blur);
+      check(blurOn === "on", "blur-previews toggle sets html[data-blur=on]");
+      await shot("03-home-blurred");
+      await page.getByRole("button", { name: "Blur previews until hovered" }).first().click();
+    }
+
+    // Shuffle changes the random row (no assertion on content, just no errors).
+    const shuffle = page.getByRole("button", { name: "Shuffle" });
+    if ((await shuffle.count()) > 0) {
+      await shuffle.first().click();
+      await page.waitForTimeout(400);
+    }
+
+    // ------------------------------------------------------------ Library
+    console.log("\nLibrary (/library)");
+    await page.goto(`${BASE}/library`, { waitUntil: "networkidle" });
+    await page.waitForSelector("h1:text('Library')");
     const cards = page.locator("a[href^='/videos/']");
     const count = await cards.count();
     check(count >= 1, `renders ${count} video card(s)`);
-    await page.waitForTimeout(600);
-    await shot("01-library");
+    await page.waitForTimeout(500);
+    await shot("10-library");
 
-    // Hover-scrub preview: moving across the card should switch to sprite frames (visible time pill).
-    const box = await cards.first().boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.3);
-      await page.waitForTimeout(150);
-      await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.3);
-      await page.waitForTimeout(250);
-      await shot("02-library-hover-scrub");
-      await page.mouse.move(10, 10);
-    }
+    // Rail: mini -> hidden -> drawer -> full.
+    const railToggle = page.getByRole("button", { name: "Menu: full, icons only, hidden" });
+    await railToggle.first().click();
+    await page.waitForTimeout(300);
+    await shot("11-rail-mini");
+    await page.getByRole("button", { name: "Menu: full, icons only, hidden" }).first().click();
+    await page.waitForTimeout(300);
+    const openNav = page.getByRole("button", { name: "Open navigation" });
+    check((await openNav.count()) > 0, "hidden rail mode shows the floating menu button");
+    await shot("12-rail-hidden");
+    await openNav.first().click();
+    await page.waitForTimeout(300);
+    await shot("13-rail-drawer");
+    await page.getByRole("button", { name: "Menu: full, icons only, hidden" }).last().click();
+    await page.waitForTimeout(300);
 
     // Filters: open panel, filter by the first tag, verify count label changes, then clear.
-    await page.getByRole("button", { name: "Filters" }).click();
-    await page.waitForTimeout(200);
-    await shot("03-library-filters");
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.waitForTimeout(250);
+    await shot("14-library-filters");
     const beforeLabel = await page.locator("h1:text('Library') + div").innerText();
     const tagPicker = page.getByRole("button", { name: "Any tags" }).first();
     if ((await tagPicker.count()) > 0) {
       await tagPicker.click();
       const options = page.locator("div.absolute.z-40 button");
-      const optionCount = await options.count();
-      if (optionCount > 0) {
+      if ((await options.count()) > 0) {
         await options.first().click();
         await page.keyboard.press("Escape");
         await page.waitForTimeout(500);
@@ -101,7 +158,7 @@ try {
           afterLabel !== beforeLabel,
           `tag filter changes result count (${beforeLabel} -> ${afterLabel})`,
         );
-        await shot("04-library-filtered");
+        await shot("15-library-filtered");
         await page.getByRole("button", { name: "Clear all filters" }).click();
         await page.waitForTimeout(400);
       }
@@ -113,16 +170,15 @@ try {
     if ((await savedChip.count()) > 0) {
       await savedChip.first().click();
       await page.waitForTimeout(500);
-      await shot("05-library-saved-filter");
-      await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+      await shot("16-library-saved-filter");
     }
 
-    // Video detail + playback.
+    // ------------------------------------------------------ Video + player
     console.log("\nVideo detail & playback");
-    const firstHref = await cards.first().getAttribute("href");
+    const firstHref = `/videos/${(await cards.first().getAttribute("href")).split("/").pop()}`;
     await page.goto(`${BASE}${firstHref}`, { waitUntil: "networkidle" });
     await page.waitForSelector("video");
-    await shot("06-video-page");
+    await shot("20-video-page");
     if ((await page.locator("button[aria-label='Play']").count()) > 0) {
       const loaded = await page
         .waitForFunction(
@@ -144,7 +200,6 @@ try {
             currentTime: video?.currentTime ?? 0,
             paused: video?.paused ?? true,
             readyState: video?.readyState ?? 0,
-            duration: video?.duration ?? 0,
           };
         });
         check(!state.paused, "video is playing after clicking play");
@@ -153,13 +208,12 @@ try {
           `playback advances currentTime (${state.currentTime.toFixed(2)}s)`,
         );
 
-        // Timeline scrub preview.
         const timeline = page.locator("[role='slider']").first();
         const tbox = await timeline.boundingBox();
         if (tbox) {
           await page.mouse.move(tbox.x + tbox.width * 0.35, tbox.y + tbox.height / 2);
           await page.waitForTimeout(300);
-          await shot("07-video-playing-scrub");
+          await shot("21-video-playing-scrub");
         }
         await page.keyboard.press("Space");
         await page.waitForTimeout(300);
@@ -167,11 +221,12 @@ try {
     }
   }
 
+  // -------------------------------------------------------- Other pages
   for (const [name, route, heading] of [
-    ["08-tags", "/tags", "Tags"],
-    ["09-creators", "/creators", "Creators"],
-    ["10-collections", "/collections", "Collections"],
-    ["11-settings", "/settings", "Settings"],
+    ["30-tags", "/tags", "Tags"],
+    ["31-creators", "/creators", "Creators"],
+    ["32-collections", "/collections", "Collections"],
+    ["33-settings", "/settings", "Settings"],
   ]) {
     console.log(`\n${heading} (${route})`);
     await page.goto(`${BASE}${route}`, { waitUntil: "networkidle" });
@@ -180,12 +235,14 @@ try {
     await shot(name);
   }
 
+  await page.goto(`${BASE}/collections`, { waitUntil: "networkidle" });
   const firstCollection = page.locator("a[href^='/collections/']").first();
   if ((await firstCollection.count()) > 0) {
     console.log("\nCollection detail");
-    await page.goto(`${BASE}/collections/1`, { waitUntil: "networkidle" });
+    const href = await firstCollection.getAttribute("href");
+    await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
     await page.waitForTimeout(500);
-    await shot("12-collection-detail");
+    await shot("34-collection-detail");
   }
 } catch (error) {
   failures.push(`exception: ${error.message}`);

@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { EventsProvider } from "./lib/events";
+import { PrefsProvider } from "./lib/prefs";
 import { router } from "./router";
 import "./styles.css";
 
@@ -22,9 +23,11 @@ if (!container) throw new Error("Missing #root element");
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <EventsProvider>
-        <RouterProvider router={router} />
-      </EventsProvider>
+      <PrefsProvider>
+        <EventsProvider>
+          <RouterProvider router={router} />
+        </EventsProvider>
+      </PrefsProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

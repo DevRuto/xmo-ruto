@@ -4,12 +4,14 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 
 ## Features
 
+- **Start page & rail** — a home screen with a greeting and library figures, then rows for Continue watching, Random (with Shuffle), Favorites, Recently added and Folders ("rooms" with stacked previews). The collapsible rail switches between full, icons-only and hidden and includes a folder tree, saved-filter tree and library totals.
 - **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, and optional folder watching.
 - **Play in the browser** — direct range streaming for browser-friendly MP4/WebM; on-demand HLS remux (`-c copy`, no re-encode) for Matroska; transcode fallback for other codecs. Resume position, play count, markers, keyboard shortcuts, picture-in-picture, fullscreen.
-- **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub grid cards and see frame previews while hovering or dragging the player timeline.
+- **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Overlay captions, duration stamps, resume bars and selection checks appear on the cards.
+- **Blur previews** — one-click privacy mode that blurs every thumbnail and scrub preview until hovered; persisted in the browser.
 - **Tags, creators, collections, markers** — full CRUD, bulk edits from the library, tag rename/merge, drag-and-drop or button-based collection ordering.
-- **Filters and saved filters** — FTS5 search, tags include-all / include-any / exclude, creators, collections, rating, duration, resolution, recorded date, watch state, markers. Filters live in the URL and can be saved as smart collections.
-- **Background jobs** — scan, thumbnail/scrub rebuilds and cache cleanup with live progress over SSE and a job history.
+- **Filters and saved filters** — FTS5 search, tags include-all / include-any / exclude, creators, collections, folder, rating, duration, resolution, recorded date, watch state (played / unplayed / in progress), markers. Filters live in the URL on `/library` and can be saved as smart collections.
+- **Background jobs** — scan, thumbnail/scrub rebuilds and cache cleanup with live progress over SSE, a top progress bar and a job history.
 - **Low-friction deployment** — one Node process serves the API and built UI; a multi-stage Docker image bundles ffmpeg.
 
 ## Quick start
@@ -24,7 +26,7 @@ npm start
 ```
 
 1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\videos`) and press **Scan all**.
-2. Back in **Library**, click a card to play it, edit metadata on the video page, or use **Select** + the bulk bar to tag several videos at once.
+2. The start page (`http://127.0.0.1:8420/`) fills with Continue watching, Random, Favorites, Recently added and Folder sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** + the bulk bar to tag several videos at once.
 
 ### Development
 
@@ -97,7 +99,7 @@ All endpoints are JSON under `/api`; errors are `{ "error": "message" }`.
 
 | Area | Endpoints |
 | --- | --- |
-| System | `GET /api/health`, `GET/PATCH /api/settings`, `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/events` (SSE) |
+| System | `GET /api/health`, `GET /api/stats` (library totals + per-folder counts and previews), `GET/PATCH /api/settings`, `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/events` (SSE) |
 | Library | `GET/POST /api/library/roots`, `PATCH/DELETE /api/library/roots/:id`, `POST /api/library/scan`, `POST /api/library/maintenance` (`thumbs`\|`sprites`\|`clean`) |
 | Videos | `GET /api/videos` (filters as query params), `GET/PATCH/DELETE /api/videos/:id`, `POST /api/videos/bulk`, `POST /api/videos/:id/progress`, `POST /api/videos/:id/played`, `POST /api/videos/:id/reparse`, `GET /api/videos/:id/similar`, `GET /api/videos/:id/playback` |
 | Markers | `POST /api/videos/:id/markers`, `PATCH/DELETE /api/markers/:id` |
@@ -107,7 +109,7 @@ All endpoints are JSON under `/api`; errors are `{ "error": "message" }`.
 | Saved filters | `GET/POST /api/saved-filters`, `PATCH/DELETE /api/saved-filters/:id` |
 | Media | `GET /api/media/thumbs/:videoId`, `GET /api/media/sprites/:videoId/:sheet`, `GET /api/media/files/:fileId/stream` (Range), `GET /api/media/videos/:videoId/hls/index.m3u8`, `GET /api/media/videos/:videoId/hls/seg-00000.ts` |
 
-Filter query params (see `packages/shared/src/filter.ts`): `q`, `tagsAll`, `tagsAny`, `tagsExclude`, `creators`, `collections` (comma-separated ids), `ratingMin`, `ratingMax`, `favorite`, `played`, `hasMarkers`, `minDurationMs`, `maxDurationMs`, `minHeight`, `recordedFrom`, `recordedTo`, `addedFrom`, `addedTo`, `sort` (`added`, `recorded`, `title`, `duration`, `rating`, `plays`, `random`), `order` (`asc`/`desc`), `limit`, `offset`.
+Filter query params (see `packages/shared/src/filter.ts`): `q`, `tagsAll`, `tagsAny`, `tagsExclude`, `creators`, `collections` (comma-separated ids), `rootId` (folder id), `ratingMin`, `ratingMax`, `favorite`, `played`, `inProgress` (resume position > 1 s), `hasMarkers`, `minDurationMs`, `maxDurationMs`, `minHeight`, `recordedFrom`, `recordedTo`, `addedFrom`, `addedTo`, `sort` (`added`, `recorded`, `lastPlayed`, `title`, `duration`, `rating`, `plays`, `random`), `order` (`asc`/`desc`), `limit`, `offset`.
 
 ## Testing
 
@@ -127,7 +129,7 @@ npm run e2e         # browser smoke against a running server (uses installed Edg
 
 ```
 apps/server     Hono API, SQLite schema/repos, scanner, ffmpeg pipeline, jobs, tests
-apps/web        React SPA (library grid, player, video page, tags/creators/collections/settings)
+apps/web        React SPA (home rows, library grid + filters, player, tags/creators/collections, settings)
 packages/shared Zod schemas, DTO types, filter encoding, filename parser, sprite math
 e2e             browser smoke script (playwright-core)
 videos/         sample replay clips (git-ignored) — handy acceptance data

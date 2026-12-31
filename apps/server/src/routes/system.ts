@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import { latestSchemaVersion } from "../db/migrations";
 import { getSettings, updateSettings } from "../db/misc";
+import { getStats } from "../db/stats";
 import { checkTool } from "../media/exec";
 import { badRequest, idParam, jsonBody, notFound } from "./helpers";
 
@@ -31,6 +32,8 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
     };
     return c.json(health);
   });
+
+  app.get("/api/stats", (c) => c.json(getStats(ctx.db)));
 
   app.get("/api/settings", (c) => c.json(getSettings(ctx.db)));
 

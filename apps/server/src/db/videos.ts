@@ -1,3 +1,4 @@
+﻿import path from "node:path";
 import type {
   CreatorDto,
   MarkerDto,
@@ -10,6 +11,10 @@ import type {
   VideoSummary,
 } from "@xmo/shared";
 import { type Db, nowIso, transaction } from "./database";
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 export function toTagDto(row: any): TagDto {
   return {
@@ -247,6 +252,23 @@ export function listVideos(db: Db, filter: VideoFilter): VideoListResult {
   if (filter.played !== undefined) {
     where.push(filter.played ? "v.play_count > 0" : "v.play_count = 0");
   }
+  if (filter.inProgress !== undefined) {
+    where.push(filter.inProgress ? "v.resume_ms > 1000" : "v.resume_ms <= 1000");
+  }
+  if (filter.rootId !== undefined) {
+    const rootRow = db.prepare("SELECT path FROM library_roots WHERE id = ?").get(filter.rootId) as
+      | { path: string }
+      | undefined;
+    if (!rootRow) {
+      where.push("1 = 0");
+    } else {
+      const prefix = `${escapeLike(rootRow.path.replace(/[\\/]+$/, ""))}${escapeLike(path.sep)}%`;
+      where.push(
+        "v.id IN (SELECT video_id FROM files WHERE status = 'present' AND path LIKE ? ESCAPE '\\')",
+      );
+      params.push(prefix);
+    }
+  }
   if (filter.hasMarkers !== undefined) {
     where.push(
       filter.hasMarkers
@@ -289,6 +311,9 @@ export function listVideos(db: Db, filter: VideoFilter): VideoListResult {
   switch (filter.sort) {
     case "recorded":
       orderBy = `v.recorded_at IS NULL, v.recorded_at ${dir}, v.id ${dir}`;
+      break;
+    case "lastPlayed":
+      orderBy = `v.last_played_at IS NULL, v.last_played_at ${dir}, v.id ${dir}`;
       break;
     case "title":
       orderBy = `v.title COLLATE NOCASE ${dir}, v.id ${dir}`;
