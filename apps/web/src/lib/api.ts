@@ -10,12 +10,12 @@ import {
   type PlaybackInfo,
   type SavedFilterDto,
   type SettingsDto,
-  type SimilarVideo,
   type StatsDto,
   type TagDto,
   type VideoDetail,
   type VideoFilter,
   type VideoListResult,
+  type VideoSummary,
 } from "@xmo/shared";
 
 export class ApiError extends Error {
@@ -100,7 +100,7 @@ export const api = {
     request<VideoDetail>(`/api/videos/${id}/progress`, jsonInit("POST", body)),
   played: (id: number) => request<VideoDetail>(`/api/videos/${id}/played`, { method: "POST" }),
   reparse: (id: number) => request<VideoDetail>(`/api/videos/${id}/reparse`, { method: "POST" }),
-  similar: (id: number) => request<{ items: SimilarVideo[] }>(`/api/videos/${id}/similar`),
+  similar: (id: number) => request<{ items: VideoSummary[] }>(`/api/videos/${id}/similar`),
   playback: (id: number) => request<PlaybackInfo>(`/api/videos/${id}/playback`),
 
   createMarker: (

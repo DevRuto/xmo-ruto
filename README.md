@@ -6,7 +6,7 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 
 - **Replay-deck identity** — a warm graphite UI with amber signal colour and mint accents, set in Bricolage Grotesque (display) and JetBrains Mono (timestamps, stats, labels).
 - **Start page & rail** — the home screen has an "On deck" hero for the video you paused, then numbered rows for Up next, Random (Reshuffle), Fresh from the scanner, Starred and Shelves (fanned folder stacks). The collapsible rail toggles between expanded and icons-only and includes a folder tree, saved-filter tree and library totals.
-- **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, and optional folder watching.
+- **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, extra ignore patterns in Settings, and always-on partial-file ignoring (`*.part`, `*.part.*`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.filepart`, `*.aria2`, `*.!qB`, `*.bc!`, `*.xltd`, …) in both the scanner and the folder watcher.
 - **Play in the browser** — direct range streaming for browser-friendly MP4/WebM; on-demand HLS remux (`-c copy`, no re-encode) for Matroska; transcode fallback for other codecs. Resume position, play count, markers, keyboard shortcuts, picture-in-picture, fullscreen.
 - **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Cards show a mono duration stamp, circular selection pick, amber star, resume bar and caption underneath (title, author, resolution/fps, duration).
 - **Blur previews** — one-click privacy mode that blurs every thumbnail and scrub preview until hovered; persisted in the browser.
@@ -60,7 +60,7 @@ Edit `docker-compose.yml` to mount your real media folders read-only, for exampl
 | `XMO_FFMPEG_PATH` / `XMO_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | Binaries to use |
 | `XMO_DEBUG` | unset | Verbose server logs |
 
-Library folders are added in the UI and stored in the database. Media files are never moved, renamed or written to. Exclude paths with a `.xmoignore` file at a library folder root (glob patterns, one per line).
+Library folders are added in the UI and stored in the database. Media files are never moved, renamed or written to. Exclude paths with a `.xmoignore` file at a library folder root (glob patterns, one per line) or with **Settings → Extra ignore patterns** (applies globally to scanning and the folder watcher). Files and folders that look like in-progress captures or downloads (`*.part`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.filepart`, `*.aria2`, `*.!qB`, `*.bc!`, `*.xltd`, …) are always ignored so partial files are never indexed; a file is picked up once it is renamed to its final name.
 
 ## How it works
 

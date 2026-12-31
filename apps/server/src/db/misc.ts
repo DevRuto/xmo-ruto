@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: SettingsDto = {
   cacheBudgetMb: 2048,
   autoplay: false,
   defaultVolume: 1,
+  ignorePatterns: [],
 };
 
 export function getSettings(db: Db): SettingsDto {
@@ -15,7 +16,7 @@ export function getSettings(db: Db): SettingsDto {
     key: string;
     value_json: string;
   }[];
-  const out: SettingsDto = { ...DEFAULT_SETTINGS };
+  const out: SettingsDto = { ...DEFAULT_SETTINGS, ignorePatterns: [] };
   for (const row of rows) {
     if (!(row.key in DEFAULT_SETTINGS)) continue;
     try {
@@ -27,6 +28,13 @@ export function getSettings(db: Db): SettingsDto {
       }
       if (row.key === "defaultVolume" && typeof value === "number") {
         out.defaultVolume = Math.max(0, Math.min(1, value));
+      }
+      if (row.key === "ignorePatterns" && Array.isArray(value)) {
+        out.ignorePatterns = value
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+          .slice(0, 100);
       }
     } catch {
       // ignore corrupt values

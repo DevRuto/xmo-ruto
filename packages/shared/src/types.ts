@@ -89,11 +89,6 @@ export interface VideoDetail extends VideoSummary {
   collectionIds: number[];
 }
 
-export interface SimilarVideo {
-  video: VideoSummary;
-  distance: number;
-}
-
 export interface VideoListResult {
   videos: VideoSummary[];
   total: number;
@@ -159,6 +154,7 @@ export interface SettingsDto {
   cacheBudgetMb: number;
   autoplay: boolean;
   defaultVolume: number;
+  ignorePatterns: string[];
 }
 
 export interface HealthDto {

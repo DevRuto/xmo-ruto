@@ -421,9 +421,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(decoded).toEqual({ favorite: "true", sort: "title" });
     await del(`/api/saved-filters/${saved.id}`);
 
-    const similar = await env.json<{ items: { video: VideoSummary; distance: number }[] }>(
-      `/api/videos/${replay.id}/similar`,
-    );
+    const similar = await env.json<{ items: VideoSummary[] }>(`/api/videos/${replay.id}/similar`);
     expect(Array.isArray(similar.items)).toBe(true);
 
     const collections = await env.json<CollectionDto[]>("/api/collections");

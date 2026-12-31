@@ -3,7 +3,7 @@ import path from "node:path";
 import { type LibraryRootDto, parseFilename } from "@xmo/shared";
 import type { AppConfig, MediaEnv } from "../config";
 import { type Db, nowIso } from "../db/database";
-import { listRoots } from "../db/misc";
+import { getSettings, listRoots } from "../db/misc";
 import { createVideoRecord, updateVideo } from "../db/videos";
 import type { JobContext } from "../jobs/queue";
 import type { Logger } from "../log";
@@ -279,7 +279,10 @@ export async function runScan(
       log.warn(`Root path is not a directory, skipping: ${root.path}`);
       continue;
     }
-    const files = await walkMediaFiles(root.path, (message) => log.warn(message));
+    const files = await walkMediaFiles(root.path, {
+      onWarning: (message) => log.warn(message),
+      extraPatterns: getSettings(db).ignorePatterns,
+    });
     rootWalks.push({ root, files });
     summary.roots++;
   }

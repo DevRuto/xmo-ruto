@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
+import { PARTIAL_FILE_PATTERNS } from "@xmo/shared";
+
 function globToRegExp(pattern: string): { regex: RegExp; dirOnly: boolean } {
   let p = pattern.trim();
   const dirOnly = p.endsWith("/");
@@ -42,6 +46,26 @@ export function createIgnoreMatcher(patterns: string[]): IgnoreMatcher {
     }
     return false;
   };
+}
+
+const partialMatcher = createIgnoreMatcher([...PARTIAL_FILE_PATTERNS]);
+
+/** True when a file or folder name looks like an in-progress capture/download. */
+export function isPartialFileName(name: string): boolean {
+  return partialMatcher(name, false);
+}
+
+/** Reads `.xmoignore` lines from a library root (synchronous, for the watcher). */
+export function loadIgnorePatternsSync(rootPath: string): string[] {
+  try {
+    const text = fs.readFileSync(path.join(rootPath, ".xmoignore"), "utf8");
+    return text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#") && !line.startsWith("!"));
+  } catch {
+    return [];
+  }
 }
 
 const DEFAULT_IGNORED_DIRS = new Set([

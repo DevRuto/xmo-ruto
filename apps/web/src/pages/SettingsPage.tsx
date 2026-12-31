@@ -14,7 +14,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge, Button, ConfirmDialog, Input, ProgressBar, Spinner } from "../components/ui";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  Input,
+  ProgressBar,
+  Spinner,
+  Textarea,
+} from "../components/ui";
 import { api } from "../lib/api";
 import { useEventsState } from "../lib/events";
 import { errorMessage, formatRelative } from "../lib/format";
@@ -62,10 +70,17 @@ export function SettingsPage() {
   const [maintenanceBusy, setMaintenanceBusy] = useState<string | null>(null);
   const [budget, setBudget] = useState("");
   const [budgetNote, setBudgetNote] = useState<string | null>(null);
+  const [ignoreText, setIgnoreText] = useState("");
+  const [ignoreNote, setIgnoreNote] = useState<string | null>(null);
+  const ignoreJoined = (settings?.ignorePatterns ?? []).join("\n");
 
   useEffect(() => {
     if (settings) setBudget(String(settings.cacheBudgetMb));
   }, [settings?.cacheBudgetMb]);
+
+  useEffect(() => {
+    if (settings) setIgnoreText(ignoreJoined);
+  }, [ignoreJoined]);
 
   const refreshJobs = () => {
     void qc.invalidateQueries({ queryKey: ["jobs"] });
@@ -137,6 +152,7 @@ export function SettingsPage() {
     watchEnabled?: boolean;
     autoplay?: boolean;
     cacheBudgetMb?: number;
+    ignorePatterns?: string[];
   }) => {
     setActionError(null);
     try {
@@ -160,6 +176,25 @@ export function SettingsPage() {
     await patchSettings({ cacheBudgetMb: Math.round(value) });
     setBudgetNote("Saved");
     window.setTimeout(() => setBudgetNote(null), 2000);
+  };
+
+  const saveIgnorePatterns = async () => {
+    const lines = [
+      ...new Set(
+        ignoreText
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      ),
+    ];
+    const current = settings?.ignorePatterns ?? [];
+    if (JSON.stringify(lines) === JSON.stringify(current)) {
+      setIgnoreNote(null);
+      return;
+    }
+    await patchSettings({ ignorePatterns: lines });
+    setIgnoreNote("Saved");
+    window.setTimeout(() => setIgnoreNote(null), 2000);
   };
 
   const cancelJob = async (job: JobDto) => {
@@ -473,6 +508,39 @@ export function SettingsPage() {
               <span className="max-w-md pb-1 text-[11px] leading-relaxed text-zinc-500">
                 Oldest HLS remux/transcode caches are evicted first once this limit is exceeded.
               </span>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="label mb-0">Extra ignore patterns</span>
+                {ignoreNote && (
+                  <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-indigo-300">
+                    {ignoreNote}
+                  </span>
+                )}
+              </div>
+              <Textarea
+                value={ignoreText}
+                onChange={(event) => setIgnoreText(event.target.value)}
+                onBlur={() => void saveIgnorePatterns()}
+                rows={3}
+                spellCheck={false}
+                placeholder={"*.recording.mkv\nincoming/\n*_preview.mp4"}
+                className="mt-2 font-mono text-xs"
+              />
+              <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
+                One glob per line, matched against file and folder names or paths relative to a
+                library folder (same syntax as <code className="font-mono">.xmoignore</code>). The
+                scanner and folder watcher always skip partial files such as{" "}
+                <code className="font-mono">*.part</code>,{" "}
+                <code className="font-mono">*.part.*</code>,{" "}
+                <code className="font-mono">*.tmp*</code>,{" "}
+                <code className="font-mono">*.partial*</code>,{" "}
+                <code className="font-mono">*.crdownload</code>,{" "}
+                <code className="font-mono">*.filepart</code>,{" "}
+                <code className="font-mono">*.aria2</code>, <code className="font-mono">*.!qB</code>
+                , <code className="font-mono">*.bc!</code> and{" "}
+                <code className="font-mono">*.xltd</code>.
+              </p>
             </div>
           </div>
         </section>

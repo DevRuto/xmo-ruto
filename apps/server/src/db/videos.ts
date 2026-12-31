@@ -2,7 +2,6 @@ import path from "node:path";
 import type {
   CreatorDto,
   MarkerDto,
-  SimilarVideo,
   SpriteMeta,
   TagDto,
   VideoDetail,
@@ -676,41 +675,19 @@ export function deleteMarker(db: Db, id: number): boolean {
   return Number(db.prepare("DELETE FROM markers WHERE id = ?").run(id).changes) > 0;
 }
 
-function hammingHex(a: string, b: string): number {
-  try {
-    let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-    let count = 0;
-    while (x) {
-      count += Number(x & 1n);
-      x >>= 1n;
-    }
-    return count;
-  } catch {
-    return Number.MAX_SAFE_INTEGER;
-  }
-}
-
-export function similarVideos(
-  db: Db,
-  videoId: number,
-  limit = 8,
-  maxDistance = 24,
-): SimilarVideo[] {
-  const target = db
-    .prepare("SELECT phash FROM videos WHERE id = ? AND deleted_at IS NULL")
-    .get(videoId) as any;
-  if (!target?.phash) return [];
+export function similarVideos(db: Db, videoId: number, limit = 8): VideoSummary[] {
   const rows = db
-    .prepare("SELECT * FROM videos WHERE deleted_at IS NULL AND id != ? AND phash IS NOT NULL")
-    .all(videoId) as any[];
-  const scored = rows
-    .map((row) => ({ row, distance: hammingHex(target.phash, row.phash) }))
-    .filter((item) => item.distance <= maxDistance)
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, limit);
-  const videos = hydrateVideos(
-    db,
-    scored.map((item) => item.row),
-  );
-  return videos.map((video, index) => ({ video, distance: scored[index]!.distance }));
+    .prepare(
+      `SELECT v.* FROM videos v
+       WHERE v.deleted_at IS NULL
+         AND v.id != ?
+         AND v.id IN (
+           SELECT other.video_id FROM video_creators other
+           WHERE other.creator_id IN (SELECT creator_id FROM video_creators WHERE video_id = ?)
+         )
+       ORDER BY v.recorded_at DESC, v.id DESC
+       LIMIT ?`,
+    )
+    .all(videoId, videoId, limit) as any[];
+  return hydrateVideos(db, rows);
 }

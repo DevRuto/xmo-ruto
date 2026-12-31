@@ -4,7 +4,6 @@ import type { VideoDetail } from "@xmo/shared";
 import { ArrowLeft, FileWarning, Heart, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AssignmentEditor } from "../components/AssignmentsEditor";
-import { MarkersEditor } from "../components/MarkersEditor";
 import { MultiPicker } from "../components/Picker";
 import { Player, type PlayerHandle } from "../components/Player";
 import {
@@ -15,7 +14,6 @@ import {
   Input,
   Spinner,
   StarRating,
-  Textarea,
 } from "../components/ui";
 import { api, type VideoPatchBody } from "../lib/api";
 import {
@@ -78,7 +76,6 @@ export function VideoPage() {
 
   const playerRef = useRef<PlayerHandle>(null);
   const [title, setTitle] = useState("");
-  const [details, setDetails] = useState("");
   const [recorded, setRecorded] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +85,6 @@ export function VideoPage() {
   useEffect(() => {
     if (!video) return;
     setTitle(video.title);
-    setDetails(video.details);
     setRecorded(toDateTimeLocal(video.recordedAt));
   }, [video?.id]);
 
@@ -150,10 +146,6 @@ export function VideoPage() {
       return;
     }
     if (trimmed !== video.title) void patch("title", { title: trimmed });
-  };
-
-  const saveDetails = () => {
-    if (details !== video.details) void patch("details", { details });
   };
 
   const saveRecorded = () => {
@@ -315,35 +307,17 @@ export function VideoPage() {
               </div>
             )}
 
-            <MarkersEditor
-              video={video}
-              getCurrentTimeMs={() => playerRef.current?.getTimeMs() ?? 0}
-              onSeek={(ms) => playerRef.current?.seek(ms)}
-            />
-
-            <div className="card p-4">
-              <div className="label">Description</div>
-              <Textarea
-                value={details}
-                onChange={(event) => setDetails(event.target.value)}
-                onBlur={saveDetails}
-                placeholder="Notes, context, anything you want to remember…"
-                rows={4}
-                maxLength={20000}
-              />
-            </div>
-
             {similar.length > 0 && (
               <div className="card p-4">
-                <div className="label">Similar videos</div>
+                <div className="label">More from the same author</div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {similar.map((item) => {
-                    const thumb = thumbnailUrl(item.video);
+                    const thumb = thumbnailUrl(item);
                     return (
                       <Link
-                        key={item.video.id}
+                        key={item.id}
                         to="/videos/$id"
-                        params={{ id: String(item.video.id) }}
+                        params={{ id: String(item.id) }}
                         className="row-hover flex items-center gap-3 rounded-lg border border-line bg-surface-2 p-2"
                       >
                         <div className="h-14 w-24 shrink-0 overflow-hidden rounded-md bg-zinc-900">
@@ -353,11 +327,10 @@ export function VideoPage() {
                         </div>
                         <div className="min-w-0">
                           <div className="line-clamp-1 text-sm font-medium text-zinc-100">
-                            {item.video.title}
+                            {item.title}
                           </div>
                           <div className="text-[11px] text-zinc-500">
-                            {formatDuration(item.video.durationMs)} · visual distance{" "}
-                            {item.distance}
+                            {formatDuration(item.durationMs)}
                           </div>
                         </div>
                       </Link>

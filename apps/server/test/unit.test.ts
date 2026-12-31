@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dctHash } from "../src/media/hash";
 import { chooseStrategy, hlsKey } from "../src/media/hls";
 import { parseProbeJson } from "../src/media/probe";
+import { isPartialFileName } from "../src/scanner/ignore";
 
 describe("dctHash", () => {
   it("returns a stable 16-char hex hash", () => {
@@ -128,5 +129,43 @@ describe("playback strategy", () => {
   it("builds cache keys from video id, hash prefix and mode", () => {
     expect(hlsKey(3, "abcdef0123456789zz", false)).toBe("3-abcdef0123456789-c");
     expect(hlsKey(3, "abcdef0123456789zz", true)).toBe("3-abcdef0123456789-t");
+  });
+});
+
+describe("partial file names", () => {
+  it("matches common in-progress capture and download patterns", () => {
+    for (const name of [
+      "clip.mkv.part",
+      "clip.part.mkv",
+      "cap.tmp.mp4",
+      "cap.tmp",
+      "file.partial.mkv",
+      "file.mkv.crdownload",
+      "file.mkv.download",
+      "file.mkv.filepart",
+      "file.aria2",
+      "file.mkv.!qB",
+      "file.bc!",
+      "file.xltd",
+      "file.opdownload",
+      "CAPTURE.PART.MKV",
+    ]) {
+      expect(isPartialFileName(name), name).toBe(true);
+    }
+  });
+
+  it("does not match completed video names", () => {
+    for (const name of [
+      "Replay 2026-12-04 23-39-56.mkv",
+      "holiday clip.mp4",
+      "partial.mkv",
+      "templates.mkv",
+      "tempest.mkv",
+      "part1.mkv",
+      "parts.mkv",
+      "foo.particular.mkv",
+    ]) {
+      expect(isPartialFileName(name), name).toBe(false);
+    }
   });
 });

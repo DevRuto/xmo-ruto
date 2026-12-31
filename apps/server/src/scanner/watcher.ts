@@ -6,7 +6,13 @@ import type { Db } from "../db/database";
 import { getSettings, listRoots } from "../db/misc";
 import type { JobQueue } from "../jobs/queue";
 import type { Logger } from "../log";
-import { isDefaultIgnoredDir } from "./ignore";
+import { isPathInside } from "../paths";
+import {
+  createIgnoreMatcher,
+  isDefaultIgnoredDir,
+  isPartialFileName,
+  loadIgnorePatternsSync,
+} from "./ignore";
 
 const videoExtSet = new Set(VIDEO_EXTENSIONS.map((ext) => `.${ext}`));
 
@@ -35,27 +41,54 @@ export class LibraryWatcher {
   private start(): void {
     const settings = getSettings(this.deps.db);
     if (!settings.watchEnabled) return;
-    const paths = listRoots(this.deps.db)
-      .filter((root) => root.scanEnabled)
-      .map((root) => root.path)
-      .filter((p) => fs.existsSync(p));
-    if (!paths.length) return;
+    const roots = listRoots(this.deps.db).filter(
+      (root) => root.scanEnabled && fs.existsSync(root.path),
+    );
+    if (!roots.length) return;
+
+    const rootMatchers = roots.map((root) => ({
+      root: root.path,
+      match: createIgnoreMatcher([
+        ...loadIgnorePatternsSync(root.path),
+        ...settings.ignorePatterns,
+      ]),
+    }));
+
+    const isIgnored = (p: string, isDir?: boolean): boolean => {
+      const base = path.basename(p);
+      if (base.startsWith(".") || isDefaultIgnoredDir(base) || base === "node_modules") {
+        return true;
+      }
+      if (isPartialFileName(base)) return true;
+      for (const { root, match } of rootMatchers) {
+        if (!isPathInside(root, p)) continue;
+        const rel = path.relative(root, p).split(path.sep).join("/");
+        if (isDir === undefined) {
+          if (match(rel, true) || match(rel, false)) return true;
+        } else if (match(rel, isDir)) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     try {
-      const watcher = watch(paths, {
-        ignoreInitial: true,
-        depth: 8,
-        awaitWriteFinish: { stabilityThreshold: 1500, pollInterval: 200 },
-        ignored: (p: string) => {
-          const base = path.basename(p);
-          return base.startsWith(".") || isDefaultIgnoredDir(base) || base === "node_modules";
+      const watcher = watch(
+        roots.map((root) => root.path),
+        {
+          ignoreInitial: true,
+          depth: 8,
+          awaitWriteFinish: { stabilityThreshold: 1500, pollInterval: 200 },
+          ignored: (p: string, stats?: fs.Stats) =>
+            isIgnored(p, stats ? stats.isDirectory() : undefined),
         },
-      });
+      );
       watcher.on("all", (event: string, p: string) => {
+        const isDirEvent = event === "addDir" || event === "unlinkDir";
         const ext = path.extname(p).toLowerCase();
-        if (event === "addDir" || event === "unlinkDir" || videoExtSet.has(ext)) {
-          this.schedule();
-        }
+        if (!isDirEvent && !videoExtSet.has(ext)) return;
+        if (isIgnored(p, isDirEvent)) return;
+        this.schedule();
       });
       watcher.on("error", (err: unknown) => this.deps.log.warn("file watcher error:", err));
       this.watcher = watcher;

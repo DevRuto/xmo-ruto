@@ -14,6 +14,7 @@ const settingsPatchSchema = z.object({
   cacheBudgetMb: z.number().int().min(128).max(65536).optional(),
   autoplay: z.boolean().optional(),
   defaultVolume: z.number().min(0).max(1).optional(),
+  ignorePatterns: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
 });
 
 export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
@@ -40,7 +41,9 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
   app.patch("/api/settings", async (c) => {
     const body = await jsonBody(c, settingsPatchSchema);
     const settings = updateSettings(ctx.db, body);
-    if (body.watchEnabled !== undefined) ctx.onSettingsChanged?.();
+    if (body.watchEnabled !== undefined || body.ignorePatterns !== undefined) {
+      ctx.onSettingsChanged?.();
+    }
     return c.json(settings);
   });
 
