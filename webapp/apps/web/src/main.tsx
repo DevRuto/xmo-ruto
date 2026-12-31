@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/jetbrains-mono";
+import { AuthProvider } from "./lib/auth";
 import { EventsProvider } from "./lib/events";
 import { PrefsProvider } from "./lib/prefs";
 import { router } from "./router";
@@ -26,9 +27,11 @@ createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <PrefsProvider>
-        <EventsProvider>
-          <RouterProvider router={router} />
-        </EventsProvider>
+        <AuthProvider>
+          <EventsProvider>
+            <RouterProvider router={router} />
+          </EventsProvider>
+        </AuthProvider>
       </PrefsProvider>
     </QueryClientProvider>
   </StrictMode>,

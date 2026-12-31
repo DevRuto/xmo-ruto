@@ -8,6 +8,8 @@ import { chromium } from "playwright-core";
  * Screenshots are written to e2e/screenshots/.
  */
 const BASE = process.env.XMO_BASE_URL || "http://127.0.0.1:8420";
+const E2E_USER = process.env.XMO_E2E_USER || "admin";
+const E2E_PASSWORD = process.env.XMO_E2E_PASSWORD || "ruto";
 const candidates = [
   process.env.XMO_BROWSER_PATH,
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -58,7 +60,36 @@ const shot = async (name) => {
   console.log(`  shot ${name}.png`);
 };
 
+async function authenticate() {
+  const statusRes = await fetch(`${BASE}/api/auth/status`);
+  const status = await statusRes.json();
+  const endpoint = status.setupRequired ? "/api/auth/setup" : "/api/auth/login";
+  const res = await fetch(`${BASE}${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: E2E_USER, password: E2E_PASSWORD }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(
+      `Auth ${endpoint} failed (${res.status}): ${text}. Set XMO_E2E_USER/XMO_E2E_PASSWORD to an existing account (default admin/ruto).`,
+    );
+  }
+  const setCookies =
+    typeof res.headers.getSetCookie === "function"
+      ? res.headers.getSetCookie()
+      : [res.headers.get("set-cookie")].filter(Boolean);
+  const raw = setCookies
+    .map((value) => value.split(";")[0])
+    .find((value) => value.startsWith("xmo_session="));
+  if (!raw) throw new Error("Server did not return a session cookie");
+  const value = decodeURIComponent(raw.slice("xmo_session=".length));
+  await context.addCookies([{ name: "xmo_session", value, url: BASE }]);
+}
+
 try {
+  await authenticate();
+
   // ---------------------------------------------------------------- Home
   console.log(`\nHome (${BASE}/)`);
   await page.goto(`${BASE}/`, { waitUntil: "networkidle" });

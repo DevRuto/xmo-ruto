@@ -16,6 +16,10 @@ services:
       XMO_HOST: 0.0.0.0
       XMO_PORT: 8420
       TZ: UTC
+      # Optional bootstrap owner account (only created when the DB has no users).
+      # Defaults to admin / ruto; change it in Settings -> Account after first start.
+      # XMO_AUTH_USER: admin
+      # XMO_AUTH_PASSWORD: ruto
       # If your media is owned by a different UID/GID, either chmod it to be
       # world-readable or add `user: "1000:1000"` below.
     # user: "1000:1000"

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -56,6 +57,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.xmoruto.app.BuildConfig
+import dev.xmoruto.app.UpdateUiState
+import dev.xmoruto.app.data.AuthMode
 import dev.xmoruto.app.data.HealthDto
 import dev.xmoruto.app.data.JobDto
 import dev.xmoruto.app.ui.components.Divider
@@ -94,16 +97,20 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     state: SettingsUiState,
     baseUrl: String,
+    authLabel: String? = null,
     blurPreviews: Boolean,
     mutePlayback: Boolean,
+    update: UpdateUiState = UpdateUiState(),
     onRefresh: () -> Unit,
     onScan: () -> Unit,
     onMaintenance: (String) -> Unit,
     onCancelActive: () -> Unit,
     onBlurChange: (Boolean) -> Unit,
     onMuteChange: (Boolean) -> Unit,
-    onPair: suspend (String) -> Result<HealthDto>,
+    onPair: suspend (String, AuthMode, String, String) -> Result<HealthDto>,
     onForgetServer: () -> Unit,
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPair by rememberSaveable { mutableStateOf(false) }
@@ -193,6 +200,8 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 InfoRow("Server version", health?.version?.takeIf { it.isNotBlank() } ?: "—", mono = true)
+                Divider(color = LineSoft)
+                InfoRow("Signed in as", authLabel?.takeIf { it.isNotBlank() } ?: "—", mono = true)
                 Divider(color = LineSoft)
                 InfoRow("Catalog schema", health?.let { "v${it.dbVersion}" } ?: "—", mono = true)
                 Divider(color = LineSoft)
@@ -382,6 +391,64 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
+                Spacer(Modifier.height(12.dp))
+                InfoRow("Installed version", BuildConfig.VERSION_NAME, mono = true)
+                Divider(color = LineSoft)
+                val latestUpdate = update.available
+                if (latestUpdate != null) {
+                    InfoRow(
+                        label = "Update available",
+                        value = "v${latestUpdate.versionName} (code ${latestUpdate.versionCode})",
+                        valueColor = AmberLight,
+                    )
+                    if (latestUpdate.notes.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = latestUpdate.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                        )
+                    }
+                    if (update.downloading) {
+                        Spacer(Modifier.height(8.dp))
+                        ProgressBar(progress = update.progress)
+                        Spacer(Modifier.height(4.dp))
+                        MonoLabel(text = "Downloading ${(update.progress * 100).roundToInt()}%", color = AmberSoft)
+                    }
+                }
+                if (!update.error.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    ErrorBanner(message = update.error)
+                }
+                if (!update.message.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = update.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AmberSoft,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (latestUpdate != null) {
+                        PrimaryButton(
+                            text = if (update.downloading) "Downloading…" else "Download & install",
+                            onClick = onInstallUpdate,
+                            enabled = !update.downloading,
+                            loading = update.downloading,
+                            icon = Icons.Rounded.SystemUpdate,
+                        )
+                    }
+                    SecondaryButton(
+                        text = if (update.checking) "Checking…" else "Check for updates",
+                        onClick = onCheckUpdate,
+                        enabled = !update.checking && !update.downloading,
+                        icon = Icons.Rounded.Refresh,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 SecondaryButton(
                     text = "Forget this server",

@@ -3,6 +3,9 @@ import path from "node:path";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AppContext } from "./bootstrap";
+import { registerAndroidRoutes } from "./routes/android";
+import { registerAuthRoutes } from "./routes/auth";
+import { registerKeyRoutes } from "./routes/keys";
 import { registerLibraryRoutes } from "./routes/library";
 import { registerMediaRoutes } from "./routes/media";
 import { registerPendingRoutes } from "./routes/pending";
@@ -86,12 +89,15 @@ export function createApp(ctx: AppContext): Hono {
     return c.json({ error: "Internal server error" }, 500);
   });
 
+  registerAuthRoutes(app, ctx);
+  registerKeyRoutes(app, ctx);
   registerSystemRoutes(app, ctx);
   registerLibraryRoutes(app, ctx);
   registerPendingRoutes(app, ctx);
   registerVideoRoutes(app, ctx);
   registerTaxonomyRoutes(app, ctx);
   registerMediaRoutes(app, ctx);
+  registerAndroidRoutes(app, ctx);
 
   app.notFound(async (c) => {
     if (c.req.path.startsWith("/api/")) {

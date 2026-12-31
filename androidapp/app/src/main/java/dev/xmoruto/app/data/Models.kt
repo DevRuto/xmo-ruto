@@ -205,6 +205,34 @@ data class SettingsDto(
 )
 
 @Serializable
+data class UserDto(
+    val id: Long = 0,
+    val username: String = "",
+    val createdAt: String? = null,
+)
+
+@Serializable
+data class AuthStatusDto(
+    val setupRequired: Boolean = false,
+    val authenticated: Boolean = false,
+    val user: UserDto? = null,
+    val authType: String? = null,
+)
+
+@Serializable
+data class AndroidReleaseDto(
+    val id: Long,
+    val versionCode: Int,
+    val versionName: String,
+    val notes: String = "",
+    val fileName: String = "",
+    val sizeBytes: Long = 0,
+    val sha256: String = "",
+    val createdAt: String? = null,
+    val downloadUrl: String = "",
+)
+
+@Serializable
 data class HealthDto(
     val ok: Boolean = false,
     val version: String = "",

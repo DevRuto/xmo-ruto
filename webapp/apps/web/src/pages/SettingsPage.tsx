@@ -24,6 +24,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { AccountPanel } from "../components/AccountPanel";
 import {
   Badge,
   Button,
@@ -296,7 +297,7 @@ export function SettingsPage() {
             Settings
           </h1>
           <div className="text-xs text-zinc-500">
-            Library folders, background jobs, playback caches and server status.
+            Account, API keys, library folders, background jobs, playback caches and server status.
           </div>
         </div>
 
@@ -375,6 +376,9 @@ export function SettingsPage() {
             </div>
           )}
         </section>
+
+        {/* Account, API keys and Android releases */}
+        <AccountPanel />
 
         {/* Library folders */}
         <section className="card p-4">

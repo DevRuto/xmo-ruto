@@ -10,6 +10,7 @@ import {
   House,
   Inbox,
   ListVideo,
+  LogOut,
   Menu,
   Play,
   Settings,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { useAuth } from "../lib/auth";
 import { useEventsState } from "../lib/events";
 import { formatBytes, formatCount, formatHours } from "../lib/format";
 import { usePrefs } from "../lib/prefs";
@@ -348,6 +350,7 @@ function RailContent({
 
 export function AppShell() {
   const { activeJob, connected } = useEventsState();
+  const { user, logout } = useAuth();
   const { railMode, toggleRail, blur, toggleBlur, muted, toggleMuted } = usePrefs();
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
@@ -475,6 +478,19 @@ export function AppShell() {
           )}
         >
           {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void logout()}
+          title={`Signed in as ${user.username} — click to sign out`}
+          aria-label="Sign out"
+          className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-2 text-zinc-400 transition-colors hover:bg-surface-2 hover:text-white"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden max-w-[110px] truncate font-mono text-[10px] uppercase tracking-[0.08em] sm:inline">
+            {user.username}
+          </span>
         </button>
 
         <div

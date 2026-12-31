@@ -15,7 +15,9 @@ export interface TestEnv {
   dataDir: string;
   cleanup(): Promise<void>;
   req(pathname: string, init?: RequestInit): Promise<Response>;
+  rawReq(pathname: string, init?: RequestInit): Promise<Response>;
   json<T = any>(pathname: string, init?: RequestInit): Promise<T>;
+  post<T = any>(pathname: string, body?: unknown): Promise<T>;
   scan(): Promise<void>;
 }
 
@@ -56,7 +58,7 @@ export function makeClip(
   );
 }
 
-export function createTestEnv(prefix = "xmo-test-"): TestEnv {
+export function createTestEnv(prefix = "xmo-test-", opts: { initialUser?: boolean } = {}): TestEnv {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dataDir = path.join(root, "data");
   const mediaDir = path.join(root, "media");
@@ -67,14 +69,30 @@ export function createTestEnv(prefix = "xmo-test-"): TestEnv {
       XMO_WEB_DIR: path.join(root, "web"),
       XMO_PORT: "8420",
       XMO_HOST: "127.0.0.1",
+      ...(opts.initialUser === false
+        ? {}
+        : { XMO_AUTH_USER: "admin", XMO_AUTH_PASSWORD: "test-pass" }),
     },
     root,
   );
   const ctx = bootstrap(config, silentLogger);
+  if (opts.initialUser === false) {
+    ctx.db.prepare("DELETE FROM sessions").run();
+    ctx.db.prepare("DELETE FROM users").run();
+  }
   const app = createApp(ctx);
+  const basicAuth = `Basic ${Buffer.from("admin:test-pass").toString("base64")}`;
 
-  const req = (pathname: string, init?: RequestInit) =>
+  const rawReq = (pathname: string, init?: RequestInit) =>
     Promise.resolve(app.request(`http://localhost${pathname}`, init));
+
+  const req = (pathname: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    if (!headers.has("authorization") && !headers.has("x-api-key") && !headers.has("cookie")) {
+      headers.set("authorization", basicAuth);
+    }
+    return rawReq(pathname, { ...init, headers });
+  };
 
   const json = async <T = any>(pathname: string, init?: RequestInit): Promise<T> => {
     const res = await req(pathname, init);
@@ -96,7 +114,11 @@ export function createTestEnv(prefix = "xmo-test-"): TestEnv {
     mediaDir,
     dataDir,
     req,
+    rawReq,
     json,
+    post<T = any>(pathname: string, body?: unknown) {
+      return json<T>(pathname, jsonBody("POST", body));
+    },
     async scan() {
       await json("/api/library/scan", {
         method: "POST",
@@ -111,6 +133,5 @@ export function createTestEnv(prefix = "xmo-test-"): TestEnv {
       await fs.promises.rm(root, { recursive: true, force: true }).catch(() => {});
     },
   };
-  (env as any).post = (pathname: string, body?: unknown) => json(pathname, jsonBody("POST", body));
   return env;
 }

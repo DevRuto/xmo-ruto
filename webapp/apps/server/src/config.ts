@@ -9,6 +9,7 @@ export interface AppConfig {
   ffmpegPath: string;
   ffprobePath: string;
   webDir: string;
+  initialUser: { username: string; password: string } | null;
 }
 
 export interface MediaEnv {
@@ -43,6 +44,8 @@ export function loadConfig(
   const projectRoot = findProjectRoot(cwd);
   const dataDir = path.resolve(cwd, env.XMO_DATA_DIR || path.join(projectRoot, "data"));
   const rawPort = Number(env.XMO_PORT || DEFAULT_PORT);
+  const authUser = (env.XMO_AUTH_USER ?? "").trim().slice(0, 64) || "admin";
+  const authPassword = (env.XMO_AUTH_PASSWORD ?? "").slice(0, 200) || "ruto";
   return {
     dataDir,
     port: Number.isFinite(rawPort) && rawPort > 0 ? rawPort : DEFAULT_PORT,
@@ -50,6 +53,7 @@ export function loadConfig(
     ffmpegPath: env.XMO_FFMPEG_PATH || "ffmpeg",
     ffprobePath: env.XMO_FFPROBE_PATH || "ffprobe",
     webDir: path.resolve(cwd, env.XMO_WEB_DIR || path.join(projectRoot, "apps", "web", "dist")),
+    initialUser: { username: authUser, password: authPassword },
   };
 }
 
@@ -63,4 +67,5 @@ export const dataPaths = {
   sprites: (dataDir: string) => path.join(dataDir, "sprites"),
   hls: (dataDir: string) => path.join(dataDir, "cache", "hls"),
   tmp: (dataDir: string) => path.join(dataDir, "tmp"),
+  androidReleases: (dataDir: string) => path.join(dataDir, "android-releases"),
 };

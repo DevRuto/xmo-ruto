@@ -195,6 +195,43 @@ export interface HealthDto {
   activeJob: JobDto | null;
 }
 
+export interface UserDto {
+  id: number;
+  username: string;
+  createdAt: string;
+}
+
+export interface AuthStatusDto {
+  setupRequired: boolean;
+  authenticated: boolean;
+  user: UserDto | null;
+  authType?: "session" | "basic" | "apiKey" | null;
+}
+
+export interface ApiKeyDto {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ApiKeyCreatedDto extends ApiKeyDto {
+  key: string;
+}
+
+export interface AndroidReleaseDto {
+  id: number;
+  versionCode: number;
+  versionName: string;
+  notes: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  createdAt: string;
+  downloadUrl: string;
+}
+
 export interface RootThumb {
   videoId: number;
   thumbKey: string;

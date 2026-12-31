@@ -13,6 +13,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.io.IOException
 
 class ApiException(
@@ -39,8 +40,61 @@ class XmoApi(
     fun absoluteUrl(pathOrUrl: String): String? = baseUrlProvider()?.let { resolveUrl(it, pathOrUrl) }
 
     suspend fun health(): HealthDto = get("/api/health")
+    suspend fun authStatus(): AuthStatusDto = get("/api/auth/status")
     suspend fun stats(): StatsDto = get("/api/stats")
     suspend fun settings(): SettingsDto = get("/api/settings")
+    suspend fun latestAndroidRelease(): AndroidReleaseDto? = try {
+        get("/api/android/releases/latest")
+    } catch (error: ApiException) {
+        if (error.status == 404) null else throw error
+    }
+
+    suspend fun downloadRelease(
+        release: AndroidReleaseDto,
+        destination: File,
+        onProgress: (Float) -> Unit = {},
+    ): File = withContext(Dispatchers.IO) {
+        val base = baseUrlProvider()
+            ?: throw ApiException(0, "Pair this app with an xmo-ruto server first.")
+        val url = resolveUrl(base, release.downloadUrl)
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/octet-stream")
+            .build()
+        val response = try {
+            client.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ApiException(
+                0,
+                "Can't reach xmo-ruto. Check the server address and that both devices are on the same network.",
+                e.message,
+            )
+        }
+        response.use { res ->
+            val text = if (res.isSuccessful) "" else res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                throw ApiException(res.code, parseErrorMessage(text, res.code), text.takeIf { it.isNotBlank() })
+            }
+            val body = res.body ?: throw ApiException(0, "The server sent an empty download.")
+            val total = body.contentLength()
+            var received = 0L
+            destination.parentFile?.mkdirs()
+            destination.outputStream().use { output ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        received += count
+                        if (total > 0) onProgress((received.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            onProgress(1f)
+            destination
+        }
+    }
 
     suspend fun videos(filter: VideoFilter): VideoListResult =
         get("/api/videos", filter.queryParams())

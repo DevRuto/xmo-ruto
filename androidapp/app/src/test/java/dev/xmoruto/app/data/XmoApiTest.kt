@@ -284,4 +284,51 @@ class XmoApiTest {
         val absolute = api.absoluteUrl(playback.url)
         assertEquals("$baseUrl/api/media/videos/4/hls/index.m3u8", absolute)
     }
+
+    @Test
+    fun authStatusAndReleaseLookupDecodeResponses() = runBlocking {
+        enqueue(
+            200,
+            """{"setupRequired":false,"authenticated":true,"user":{"id":1,"username":"admin"},"authType":"basic"}""",
+        )
+        enqueue(404, """{"error":"No Android release has been published yet"}""")
+        enqueue(
+            200,
+            """{"id":3,"versionCode":5,"versionName":"0.2.0","notes":"Fixes","sizeBytes":4,"sha256":"abc","downloadUrl":"/api/android/releases/3/download"}""",
+        )
+
+        val status = api.authStatus()
+        assertFalse(status.setupRequired)
+        assertTrue(status.authenticated)
+        assertEquals("admin", status.user?.username)
+        assertEquals("basic", status.authType)
+        assertEquals("/api/auth/status", takeRequest().path)
+
+        assertNull(api.latestAndroidRelease())
+        assertEquals("/api/android/releases/latest", takeRequest().path)
+
+        val release = api.latestAndroidRelease()
+        assertEquals(5, release?.versionCode)
+        assertEquals("0.2.0", release?.versionName)
+        assertEquals("/api/android/releases/3/download", release?.downloadUrl)
+        assertEquals("/api/android/releases/latest", takeRequest().path)
+    }
+
+    @Test
+    fun downloadReleaseStreamsToFile() = runBlocking {
+        enqueue(200, "APK-CONTENT")
+        val dir = File(System.getProperty("java.io.tmpdir"), "xmo-api-test-${System.nanoTime()}")
+        val destination = File(dir, "update.apk")
+        try {
+            val result = api.downloadRelease(
+                AndroidReleaseDto(id = 3, versionCode = 5, versionName = "0.2.0", downloadUrl = "/api/android/releases/3/download"),
+                destination,
+            )
+            assertEquals(destination, result)
+            assertEquals("APK-CONTENT", destination.readText())
+            assertEquals("/api/android/releases/3/download", takeRequest().path)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

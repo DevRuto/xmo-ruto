@@ -14,6 +14,8 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 - **Tags, creators, collections, markers** — full CRUD, bulk edits from the library, tag rename/merge, drag-and-drop or button-based collection ordering.
 - **Filters and saved filters** — FTS5 search, tags include-all / include-any / exclude, creators, collections, folder, rating, duration, resolution, recorded date, watch state (played / unplayed / in progress), markers. Filters live in the URL on `/library` and can be saved as smart collections.
 - **Background jobs** — scan, thumbnail/scrub rebuilds and cache cleanup with live progress over SSE, a top progress bar and a job history.
+- **Locked deck & API keys** — the app boots with the default account `admin` / `ruto` (username/password, scrypt hashes, 30-day HTTP-only session cookie) and gates the web UI and API; override or change it in Settings → Account / `XMO_AUTH_USER` + `XMO_AUTH_PASSWORD`. Weak HTTP-friendly auth also accepts Basic auth. API keys (`xmo_…`) in Settings let scripts and external services call the full API with `Authorization: Bearer <key>` or `X-API-Key`.
+- **Android companion releases** — upload an APK in Settings (or run `npm run publish:android` with an API key) to publish it to `/api/android/releases`; the Android app checks `/api/android/releases/latest`, downloads the APK and offers to install the update.
 - **Low-friction deployment** — one Node process serves the API and built UI; a multi-stage Docker image bundles ffmpeg.
 
 ## Quick start
@@ -27,9 +29,25 @@ npm start
 # open http://127.0.0.1:8420
 ```
 
-1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\webapp\videos`) and press **Scan all**.
+1. Sign in with the default account **admin / ruto** (change it in Settings → Account, or set `XMO_AUTH_USER`/`XMO_AUTH_PASSWORD` before first start). The deck and API are locked behind that account; if the database has no users and the seed is skipped, the setup screen creates the first account.
+2. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\webapp\videos`) and press **Scan all**.
 2. Open **Review** (`/review`) to accept, edit or ignore newly discovered files and their filename-mapped title, studio code and performers. Accepted files join the library and are probed and previewed automatically.
 3. The start page (`http://127.0.0.1:8420/`, "Your deck.") shows the On deck hero plus Up next, Random, Fresh from the scanner, Starred and Shelves sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** / the card's circular pick + the bulk bar to tag several videos at once.
+
+## Auth, API keys and Android releases
+
+- **Account**: an empty database seeds the default owner account **`admin` / `ruto`** (override with `XMO_AUTH_USER`/`XMO_AUTH_PASSWORD`; change the password in Settings → Account). Sessions use an HTTP-only `xmo_session` cookie (30 days); `Authorization: Basic base64(user:pass)` also works on any API route, and is cached briefly server-side so media playback stays fast. If the users table is empty (setup mode), the web UI shows a first-run setup screen.
+- **API keys**: Settings → API keys creates `xmo_…` keys (plaintext shown once; only a SHA-256 hash is stored). Send `Authorization: Bearer <key>` or `X-API-Key: <key>`. Keys can call every library/action endpoint and publish Android releases, but cannot manage keys or change the account password.
+- **Publishing an Android APK**: build the APK (`cd androidapp && .\gradlew.bat assembleDebug`), create an API key in Settings, then either upload the `.apk` under Settings → Android app releases or run:
+
+```powershell
+$env:XMO_API_KEY = "xmo_..."
+npm run publish:android
+# or: npm run publish:android -- --apk ..\androidapp\app\build\outputs\apk\debug\app-debug.apk --version-code 2 --version-name 0.2.0 --notes "What changed"
+```
+
+`versionCode` and `versionName` default to the values in `androidapp/app/build.gradle.kts`. Published APKs are stored in `<dataDir>/android-releases/` (metadata and SHA-256 in SQLite) and served from `GET /api/android/releases/:id/download`. The Android app compares `/api/android/releases/latest` `versionCode` against its own `BuildConfig.VERSION_CODE` and offers an in-app download + install prompt.
+- **Threat model**: this is intentionally simple single-user LAN auth over plain HTTP (no TLS, no roles, no rate limiting). Put a TLS reverse proxy in front if the server is reachable beyond a trusted network.
 
 ### Development
 
@@ -60,6 +78,7 @@ Edit `docker-compose.yml` to mount your real media folders read-only, for exampl
 | `XMO_HOST` | `127.0.0.1` | Bind address. Docker sets `0.0.0.0`. |
 | `XMO_WEB_DIR` | `<repo>/apps/web/dist` | Built UI served by the API server |
 | `XMO_FFMPEG_PATH` / `XMO_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | Binaries to use |
+| `XMO_AUTH_USER` / `XMO_AUTH_PASSWORD` | `admin` / `ruto` | Bootstrap owner account used only when the database has no users yet. Change the password in Settings → Account after first start. |
 | `XMO_DEBUG` | unset | Verbose server logs |
 
 Library folders are added in the UI and stored in the database. Media files are never moved, renamed or written to. Exclude paths with a `.xmoignore` file at a library folder root (glob patterns, one per line) or with **Settings → Extra ignore patterns** (applies globally to scanning and the folder watcher). Files and folders that look like in-progress captures or downloads (`*.part`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.filepart`, `*.aria2`, `*.!qB`, `*.bc!`, `*.xltd`, …) are always ignored so partial files are never indexed; a file is picked up once it is renamed to its final name.
@@ -98,10 +117,12 @@ Media folders (read-only) ── only read, never modified
 
 ## HTTP API (summary)
 
-All endpoints are JSON under `/api`; errors are `{ "error": "message" }`.
+All endpoints are JSON under `/api`; errors are `{ "error": "message" }`. Every endpoint except `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login` and `POST /api/auth/logout` requires authentication: a session cookie, HTTP Basic, `Authorization: Bearer <api-key>` or `X-API-Key: <api-key>`.
 
 | Area | Endpoints |
 | --- | --- |
+| Auth | `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/password` |
+| API keys | `GET /api/keys`, `POST /api/keys` (`{name}`), `DELETE /api/keys/:id` |
 | System | `GET /api/health`, `GET /api/stats` (library totals + per-folder counts and previews), `GET/PATCH /api/settings`, `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/events` (SSE) |
 | Library | `GET/POST /api/library/roots`, `PATCH/DELETE /api/library/roots/:id`, `POST /api/library/scan`, `POST /api/library/maintenance` (`thumbs`\|`sprites`\|`clean`) |
 | Review | `GET /api/pending` (`?includeIgnored=1`), `PATCH /api/pending/:id`, `POST /api/pending/:id/accept`, `POST /api/pending/:id/ignore`, `POST /api/pending/:id/restore`, `POST /api/pending/accept-all` (`onlyMatched`), `POST /api/pending/ignore-all`, `POST /api/pending/reparse` |
@@ -112,6 +133,7 @@ All endpoints are JSON under `/api`; errors are `{ "error": "message" }`.
 | Collections | `GET/POST /api/collections`, `GET/PATCH/DELETE /api/collections/:id`, `POST /api/collections/:id/videos`, `DELETE /api/collections/:id/videos/:videoId`, `PATCH /api/collections/:id/order` |
 | Saved filters | `GET/POST /api/saved-filters`, `PATCH/DELETE /api/saved-filters/:id` |
 | Media | `GET /api/media/thumbs/:videoId`, `GET /api/media/sprites/:videoId/:sheet`, `GET /api/media/files/:fileId/stream` (Range), `GET /api/media/videos/:videoId/hls/index.m3u8`, `GET /api/media/videos/:videoId/hls/seg-00000.ts` |
+| Android releases | `GET /api/android/releases`, `GET /api/android/releases/latest`, `POST /api/android/releases` (multipart `apk` + `versionCode` + `versionName` + optional `notes`), `GET/HEAD /api/android/releases/:id/download`, `DELETE /api/android/releases/:id` |
 
 Filter query params (see `packages/shared/src/filter.ts`): `q`, `tagsAll`, `tagsAny`, `tagsExclude`, `creators`, `collections` (comma-separated ids), `rootId` (folder id), `ratingMin`, `ratingMax`, `favorite`, `played`, `inProgress` (resume position > 1 s), `hasMarkers`, `minDurationMs`, `maxDurationMs`, `minHeight`, `recordedFrom`, `recordedTo`, `addedFrom`, `addedTo`, `sort` (`added`, `recorded`, `lastPlayed`, `title`, `duration`, `rating`, `plays`, `random`), `order` (`asc`/`desc`), `limit`, `offset`.
 
@@ -124,17 +146,18 @@ npm run lint        # Biome (lint + format check)
 npm run e2e         # browser smoke against a running server (uses installed Edge/Chrome)
 ```
 
-- `apps/server/test/api.test.ts` spins up the real app against a temp data dir and synthetic clips generated with ffmpeg; it covers scanning, metadata, thumbnails, sprite sheets, HLS playlist/segments, Range streaming, move/relink/missing handling, tags, search, filters, markers, progress, bulk edits, tag merge, creators, collections, saved filters, maintenance jobs, deletion, filename mapping and the pending review queue.
+- `apps/server/test/api.test.ts` spins up the real app against a temp data dir and synthetic clips generated with ffmpeg; it covers scanning, metadata, thumbnails, sprite sheets, HLS playlist/segments, Range streaming, move/relink/missing handling, tags, search, filters, markers, progress, bulk edits, tag merge, creators, collections, saved filters, maintenance jobs, deletion, filename mapping and the pending review queue. `auth.test.ts` covers first-run setup, cookie sessions, password change, API keys and Android release upload/download/delete.
 - `apps/server/test/unit.test.ts` covers the perceptual hash, ffprobe parsing and playback strategy selection.
 - `packages/shared/test` covers filename parsing, filter encoding/decoding and filename mapping rule evaluation.
-- `e2e/smoke.mjs` drives the UI with headless Edge/Chrome via `playwright-core` (set `XMO_BASE_URL` to target another instance; screenshots go to `e2e/screenshots/`, git-ignored).
+- `e2e/smoke.mjs` drives the UI with headless Edge/Chrome via `playwright-core` (set `XMO_BASE_URL` to target another instance; it logs in with the default `admin` / `ruto` account — override with `XMO_E2E_USER`/`XMO_E2E_PASSWORD` for an existing instance; screenshots go to `e2e/screenshots/`, git-ignored).
 
 ## Project layout
 
 ```
-apps/server     Hono API, SQLite schema/repos, scanner, ffmpeg pipeline, jobs, tests
-apps/web        React SPA (home rows, library grid + filters, review queue, player, tags/creators/collections, settings)
+apps/server     Hono API, SQLite schema/repos, auth/API keys, Android release store, scanner, ffmpeg pipeline, jobs, tests
+apps/web        React SPA (login/setup gate, home rows, library grid + filters, review queue, player, tags/creators/collections, settings incl. account/API keys/Android releases)
 packages/shared Zod schemas, DTO types, filter encoding, filename parser, filename mapping engine, sprite math
+scripts         publish-android.mjs (upload an APK to a running server with an API key)
 e2e             browser smoke script (playwright-core)
 videos/         sample replay clips (git-ignored) — handy acceptance data
 data/           runtime state (git-ignored)
@@ -143,4 +166,4 @@ PLAN.md         design plan and implementation status
 
 ## Not implemented yet
 
-Tracked in `PLAN.md` (P4/P5 leftovers): hover preview video clips, stats dashboard, play queue, metadata export/import and `.nfo` sidecars, optional password auth, Stash DB/API import, multi-arch Docker verification, and a large-library performance pass.
+Tracked in `PLAN.md` (P4/P5 leftovers): hover preview video clips, stats dashboard, play queue, metadata export/import and `.nfo` sidecars, Stash DB/API import, multi-arch Docker verification, backup/restore helper, and a large-library performance pass. Auth (single-account password gate + API keys) and Android release publishing/auto-update are implemented.

@@ -45,8 +45,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.xmoruto.app.AppViewModel
+import dev.xmoruto.app.data.AuthMode
 import dev.xmoruto.app.data.EMULATOR_SERVER_URL
 import dev.xmoruto.app.data.HealthDto
 import dev.xmoruto.app.ui.components.Divider
@@ -73,6 +76,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun PairingScreen(appViewModel: AppViewModel) {
     var input by rememberSaveable { mutableStateOf(EMULATOR_SERVER_URL) }
+    var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -82,7 +89,8 @@ fun PairingScreen(appViewModel: AppViewModel) {
         pairing = true
         error = null
         scope.launch {
-            val result = appViewModel.pair(input)
+            val secret = if (mode == AuthMode.PASSWORD) password else apiKey
+            val result = appViewModel.pair(input, mode, username, secret)
             if (result.isFailure) {
                 error = errorText(result.exceptionOrNull())
                 pairing = false
@@ -147,7 +155,7 @@ fun PairingScreen(appViewModel: AppViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Point this app at your xmo-ruto webapp server. It shares the same library, resume positions, tags and collections.",
+                    "Point this app at your xmo-ruto webapp server and sign in with your account or an API key. It shares the same library, resume positions, tags and collections.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextMuted,
                 )
@@ -172,9 +180,47 @@ fun PairingScreen(appViewModel: AppViewModel) {
                         enabled = !pairing,
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                AuthModeChips(
+                    mode = mode,
+                    enabled = !pairing,
+                    onChange = { mode = it },
+                )
+                Spacer(Modifier.height(10.dp))
+                if (mode == AuthMode.PASSWORD) {
+                    PairField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = "Username",
+                        placeholder = "admin",
+                        enabled = !pairing,
+                        keyboardType = KeyboardType.Text,
+                        onGo = { submit() },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PairField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "Password",
+                        placeholder = "••••••••",
+                        enabled = !pairing,
+                        isPassword = true,
+                        onGo = { submit() },
+                    )
+                } else {
+                    PairField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = "API key",
+                        placeholder = "xmo_…",
+                        enabled = !pairing,
+                        isPassword = true,
+                        onGo = { submit() },
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Emulator uses 10.0.2.2 to reach your computer. On a phone, enter your computer's LAN address, for example http://192.168.1.20:8420.",
+                    "Emulator uses 10.0.2.2 to reach your computer. On a phone, enter your computer's LAN address, for example http://192.168.1.20:8420. Create API keys in the web UI under Settings → API keys.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextFaint,
                 )
@@ -194,7 +240,7 @@ fun PairingScreen(appViewModel: AppViewModel) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "The address is only saved after the server answers /api/health.",
+                    "The server address and credential are only saved after the server accepts them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextFaint,
                 )
@@ -206,7 +252,7 @@ fun PairingScreen(appViewModel: AppViewModel) {
                     PairingStep(
                         index = "01",
                         title = "Run the webapp",
-                        body = "Start xmo-ruto with npm start, or docker compose up, so the API listens on port 8420.",
+                        body = "Start xmo-ruto with npm start, or docker compose up, so the API listens on port 8420. On first run, create the owner account in the browser (or set XMO_AUTH_USER/XMO_AUTH_PASSWORD).",
                     )
                     Spacer(Modifier.height(12.dp))
                     Divider()
@@ -221,8 +267,8 @@ fun PairingScreen(appViewModel: AppViewModel) {
                     Spacer(Modifier.height(12.dp))
                     PairingStep(
                         index = "03",
-                        title = "Keep them in sync",
-                        body = "Plays, resume points, stars and ratings update the same SQLite catalog the web UI uses.",
+                        title = "Sign in or use an API key",
+                        body = "Sign in with your web account, or paste an API key from Settings → API keys. Plays, resume points, stars and ratings update the same SQLite catalog the web UI uses.",
                     )
                 }
                 Spacer(Modifier.height(24.dp))
@@ -261,16 +307,69 @@ fun ServerUrlField(
     onGo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    PairField(
+        value = value,
+        onValueChange = onValueChange,
+        label = "Server address",
+        placeholder = "http://192.168.1.20:8420",
+        enabled = enabled,
+        onGo = onGo,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun AuthModeChips(
+    mode: AuthMode,
+    enabled: Boolean,
+    onChange: (AuthMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        XmoChip(
+            label = "Username & password",
+            selected = mode == AuthMode.PASSWORD,
+            onClick = { onChange(AuthMode.PASSWORD) },
+            enabled = enabled,
+        )
+        XmoChip(
+            label = "API key",
+            selected = mode == AuthMode.API_KEY,
+            onClick = { onChange(AuthMode.API_KEY) },
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+fun PairField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String,
+    enabled: Boolean,
+    onGo: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPassword: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Uri,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         singleLine = true,
-        label = { Text("Server address") },
-        placeholder = { Text("http://192.168.1.20:8420") },
+        label = { Text(label) },
+        placeholder = { Text(placeholder) },
+        visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(12.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
+            imeAction = ImeAction.Go,
+        ),
         keyboardActions = KeyboardActions(onGo = { onGo() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = TextPrimary,
@@ -296,9 +395,13 @@ fun ServerUrlField(
 fun PairServerDialog(
     currentUrl: String?,
     onDismiss: () -> Unit,
-    onPair: suspend (String) -> Result<HealthDto>,
+    onPair: suspend (String, AuthMode, String, String) -> Result<HealthDto>,
 ) {
     var input by rememberSaveable { mutableStateOf(currentUrl ?: EMULATOR_SERVER_URL) }
+    var mode by rememberSaveable { mutableStateOf(AuthMode.PASSWORD) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -308,7 +411,8 @@ fun PairServerDialog(
         pairing = true
         error = null
         scope.launch {
-            val result = onPair(input)
+            val secret = if (mode == AuthMode.PASSWORD) password else apiKey
+            val result = onPair(input, mode, username, secret)
             if (result.isSuccess) {
                 onDismiss()
             } else {
@@ -326,9 +430,13 @@ fun PairServerDialog(
             Text("Pair a server", style = MaterialTheme.typography.headlineSmall, color = Ink)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val scrollState = rememberScrollState()
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(scrollState),
+            ) {
                 Text(
-                    "Enter the address of the xmo-ruto webapp. Changing it reloads the app against the new server.",
+                    "Enter the address of the xmo-ruto webapp and sign in with your account or an API key. Changing it reloads the app against the new server.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
@@ -338,6 +446,41 @@ fun PairServerDialog(
                     enabled = !pairing,
                     onGo = { submit() },
                 )
+                AuthModeChips(
+                    mode = mode,
+                    enabled = !pairing,
+                    onChange = { mode = it },
+                )
+                if (mode == AuthMode.PASSWORD) {
+                    PairField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = "Username",
+                        placeholder = "admin",
+                        enabled = !pairing,
+                        keyboardType = KeyboardType.Text,
+                        onGo = { submit() },
+                    )
+                    PairField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "Password",
+                        placeholder = "••••••••",
+                        enabled = !pairing,
+                        isPassword = true,
+                        onGo = { submit() },
+                    )
+                } else {
+                    PairField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = "API key",
+                        placeholder = "xmo_…",
+                        enabled = !pairing,
+                        isPassword = true,
+                        onGo = { submit() },
+                    )
+                }
                 XmoChip(
                     label = "Use emulator address",
                     onClick = { input = EMULATOR_SERVER_URL },

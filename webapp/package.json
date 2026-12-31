@@ -19,7 +19,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "e2e": "node e2e/smoke.mjs"
+    "e2e": "node e2e/smoke.mjs",
+    "publish:android": "node scripts/publish-android.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

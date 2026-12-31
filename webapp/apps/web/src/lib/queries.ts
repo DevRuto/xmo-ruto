@@ -93,6 +93,14 @@ export function usePendingFiles(includeIgnored = false) {
   });
 }
 
+export function useApiKeys() {
+  return useQuery({ queryKey: ["apiKeys"], queryFn: api.apiKeys });
+}
+
+export function useAndroidReleases() {
+  return useQuery({ queryKey: ["androidReleases"], queryFn: api.androidReleases });
+}
+
 export function useInvalidateLibrary() {
   const qc = useQueryClient();
   return useCallback(() => {

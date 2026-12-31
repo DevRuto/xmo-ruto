@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { type AppConfig, dataPaths, type MediaEnv, mediaEnv } from "./config";
+import { ensureInitialUser } from "./db/auth";
 import { type Db, openDatabase } from "./db/database";
 import { migrate } from "./db/migrations";
 import { markInterruptedJobs } from "./db/misc";
@@ -28,12 +29,14 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
     dataPaths.sprites(config.dataDir),
     dataPaths.hls(config.dataDir),
     dataPaths.tmp(config.dataDir),
+    dataPaths.androidReleases(config.dataDir),
   ]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
   const db = openDatabase(dataPaths.db(config.dataDir));
   migrate(db);
+  ensureInitialUser(db, config.initialUser);
 
   const env = mediaEnv(config);
   const bus = new EventBus();

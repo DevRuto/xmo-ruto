@@ -325,7 +325,8 @@ Implemented and verified on this machine (Node 26.13, ffmpeg 9.0 host, ffmpeg 5.
 - **Visual identity** — after an initial pass modelled on a local demo page (since removed), the UI was restyled into xmo-ruto's own "replay deck" flavour: warm graphite surfaces, amber signal colour + mint accents, Bricolage Grotesque display / JetBrains Mono data type, caption-below cards, fanned shelf stacks and editorial numbered section headings — no demo colours, hatch marks, slanted rooms or glow effects remain.
 - **Partial files & ignore patterns** — `PARTIAL_FILE_PATTERNS` (`*.part`, `*.part.*`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.download`, `*.filepart`, `*.opdownload`, `*.aria2`, `*.!qB`, `*.!ut`, `*.bc!`, `*.xltd`, `*.dtapart`, `*.megasync`) are always skipped by the scanner and the folder watcher; settings `ignorePatterns` and per-root `.xmoignore` add extra globs (also honoured by the watcher's `ignored` filter). Settings UI has an "Extra ignore patterns" editor.
 - **Filename mapping & review queue** — schema v2 adds `videos.code` (studio code) and `pending_files`. `packages/shared/src/mapping.ts` applies ordered regex rules (`$<group>` templates for title, studio code and performer list, plus a split pattern for performers) and falls back to the built-in filename parser. The default rule matches `Performers - Title - Studio`, maps the title to `$<performers> - $<title>`, the studio code to `$<studio>` and splits `$<performers>` by `\s*[,&]\s*`. Newly discovered files are queued in `/review` (Settings → Filename mapping edits rules, tests a filename and toggles review vs. auto-import); accepting creates the video, auto-creates performer creators, and ingests metadata/previews (`ingest` job for bulk accepts, synchronous for a single accept). Ignored files can be restored, mapping changes re-apply to unedited pending files, and `accept-all` supports `onlyMatched`.
-- **Tests** — 22 shared tests, 33 server tests (integration uses ffmpeg-generated clips), `e2e/smoke.mjs` browser smoke with real HLS playback (verified against the host build, the Vite dev proxy and the Docker container; 0 console errors).
+- **Auth, API keys & Android releases** — schema v3 adds `users`, `sessions`, `api_keys`, `android_releases`. The app is locked behind a single owner account seeded as **admin / ruto** when the database is empty (scrypt password hash, 30-day HTTP-only session cookie, `XMO_AUTH_USER`/`XMO_AUTH_PASSWORD` override, changeable in Settings → Account) with HTTP Basic accepted on every protected API route (short verification cache). API keys (`xmo_…`, SHA-256 stored) work via Bearer or `X-API-Key` for scripts but cannot manage keys/password. Settings has Account, API keys, and Android releases panels; `POST /api/android/releases` (multipart APK) + `/latest` + authenticated download back the Android companion's auto-update flow, and `npm run publish:android` uploads from the CLI.
+- **Tests** — 22 shared tests, 38 server tests (integration uses ffmpeg-generated clips; `auth.test.ts` covers setup/sessions/keys/releases), `e2e/smoke.mjs` browser smoke with real HLS playback (auto setup/login, verified against the host build, the Vite dev proxy and the Docker container; 0 console errors).
 - **Docs/deploy** — README, AGENTS.md, Dockerfile, .dockerignore, docker-compose.yml.
 
 Deviations from the plan as written:
@@ -334,12 +335,12 @@ Deviations from the plan as written:
 - Pagination is `limit`/`offset` (with total count) rather than cursor-based.
 - Saved filters persist the encoded filter param object as JSON (`encodeVideoFilter` output), not the raw DTO.
 - Container detection prefers the file extension (with ffprobe format_name fallback) so `.mp4` is not misreported as `mov`.
-- Optional password auth (P5) is not implemented; the server is intended for localhost or a trusted reverse proxy.
+- Auth is intentional single-user weak auth over HTTP (one account, Basic/cookie/API keys, no roles or rate limiting); put it behind a TLS reverse proxy if exposed. The server is no longer open by default.
 - The UI omits the staging "addedFrom/addedTo" filters (API supports them) to keep the filter panel compact.
 
 Still open (P4/P5 leftovers):
 
 - Hover preview video clips (opt-in WebM/MP4) — sprites cover scrubbing today.
 - Stats dashboard, play queue / play-all ordering beyond opening the first collection video, `.nfo`/sidecar import, metadata export/import JSON.
-- Password auth, multi-arch Docker build verification, backup/restore helper, 1,000-file performance pass, GitHub Actions workflow.
+- Multi-arch Docker build verification, backup/restore helper, 1,000-file performance pass, GitHub Actions workflow.
 - Stash database/API compatibility remains explicitly out of scope.

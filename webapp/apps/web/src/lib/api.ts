@@ -1,4 +1,8 @@
 import {
+  type AndroidReleaseDto,
+  type ApiKeyCreatedDto,
+  type ApiKeyDto,
+  type AuthStatusDto,
   type CollectionDetail,
   type CollectionDto,
   type CreatorDto,
@@ -13,6 +17,7 @@ import {
   type SettingsDto,
   type StatsDto,
   type TagDto,
+  type UserDto,
   type VideoDetail,
   type VideoFilter,
   type VideoListResult,
@@ -29,10 +34,16 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, init);
+    res = await fetch(path, { credentials: "same-origin", ...init });
   } catch {
     throw new ApiError(0, "Network error — is the server running?");
   }
@@ -46,6 +57,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!res.ok) {
+    if (
+      res.status === 401 &&
+      !path.startsWith("/api/auth/login") &&
+      !path.startsWith("/api/auth/setup") &&
+      !path.startsWith("/api/auth/status")
+    ) {
+      unauthorizedHandler?.();
+    }
     const message =
       data && typeof data === "object" && typeof data.error === "string"
         ? data.error
@@ -85,6 +104,29 @@ export interface BulkBody {
 }
 
 export const api = {
+  authStatus: () => request<AuthStatusDto>("/api/auth/status"),
+  setup: (username: string, password: string) =>
+    request<{ user: UserDto }>("/api/auth/setup", jsonInit("POST", { username, password })),
+  login: (username: string, password: string) =>
+    request<{ user: UserDto }>("/api/auth/login", jsonInit("POST", { username, password })),
+  logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>(
+      "/api/auth/password",
+      jsonInit("POST", { currentPassword, newPassword }),
+    ),
+
+  apiKeys: () => request<ApiKeyDto[]>("/api/keys"),
+  createApiKey: (name: string) =>
+    request<ApiKeyCreatedDto>("/api/keys", jsonInit("POST", { name })),
+  deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: "DELETE" }),
+
+  androidReleases: () => request<AndroidReleaseDto[]>("/api/android/releases"),
+  publishAndroidRelease: (form: FormData) =>
+    request<AndroidReleaseDto>("/api/android/releases", { method: "POST", body: form }),
+  deleteAndroidRelease: (id: number) =>
+    request<{ ok: boolean }>(`/api/android/releases/${id}`, { method: "DELETE" }),
+
   health: () => request<HealthDto>("/api/health"),
   stats: () => request<StatsDto>("/api/stats"),
   settings: () => request<SettingsDto>("/api/settings"),
