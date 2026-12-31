@@ -1,0 +1,59 @@
+import fs from "node:fs";
+import { type AppConfig, type MediaEnv, dataPaths, mediaEnv } from "./config";
+import { type Db, openDatabase } from "./db/database";
+import { migrate } from "./db/migrations";
+import { markInterruptedJobs } from "./db/misc";
+import { EventBus } from "./jobs/bus";
+import { registerJobHandlers } from "./jobs/handlers";
+import { JobQueue } from "./jobs/queue";
+import { type Logger, createLogger } from "./log";
+
+export interface AppContext {
+  db: Db;
+  config: AppConfig;
+  env: MediaEnv;
+  bus: EventBus;
+  jobs: JobQueue;
+  log: Logger;
+  onRootsChanged?: () => void;
+  onSettingsChanged?: () => void;
+  close(): void;
+}
+
+export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
+  const log = logger ?? createLogger("server");
+  for (const dir of [
+    config.dataDir,
+    dataPaths.thumbs(config.dataDir),
+    dataPaths.sprites(config.dataDir),
+    dataPaths.hls(config.dataDir),
+    dataPaths.tmp(config.dataDir),
+  ]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  const db = openDatabase(dataPaths.db(config.dataDir));
+  migrate(db);
+
+  const env = mediaEnv(config);
+  const bus = new EventBus();
+  const jobs = new JobQueue(db, bus, log);
+  registerJobHandlers({ db, config, env, log, jobs, bus });
+  markInterruptedJobs(db);
+
+  return {
+    db,
+    config,
+    env,
+    bus,
+    jobs,
+    log,
+    close: () => {
+      try {
+        db.close();
+      } catch {
+        // already closed
+      }
+    },
+  };
+}

@@ -1,0 +1,170 @@
+export type ThumbState = "pending" | "ready" | "failed";
+export type SpriteState = "pending" | "ready" | "failed";
+export type FileStatus = "present" | "missing";
+export type PlaybackStrategy = "direct" | "hls";
+export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
+
+export interface SpriteMeta {
+  tileW: number;
+  tileH: number;
+  cols: number;
+  rows: number;
+  intervalMs: number;
+  frameCount: number;
+  sheetCount: number;
+}
+
+export interface TagDto {
+  id: number;
+  name: string;
+  color: string | null;
+  description: string;
+  videoCount?: number;
+}
+
+export interface CreatorDto {
+  id: number;
+  name: string;
+  description: string;
+  videoCount?: number;
+}
+
+export interface MarkerDto {
+  id: number;
+  videoId: number;
+  startMs: number;
+  endMs: number | null;
+  title: string;
+  tagId: number | null;
+  tagName: string | null;
+}
+
+export interface VideoSummary {
+  id: number;
+  title: string;
+  details: string;
+  recordedAt: string | null;
+  rating: number;
+  favorite: boolean;
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  container: string | null;
+  bitRate: number | null;
+  sizeBytes: number;
+  resumeMs: number;
+  playCount: number;
+  lastPlayedAt: string | null;
+  thumbKey: string | null;
+  thumbState: ThumbState;
+  spriteKey: string | null;
+  spriteMeta: SpriteMeta | null;
+  spriteState: SpriteState;
+  fileStatus: "present" | "missing" | "mixed" | "none";
+  createdAt: string;
+  updatedAt: string;
+  tags: TagDto[];
+  creators: CreatorDto[];
+  markerCount: number;
+}
+
+export interface VideoFileDto {
+  id: number;
+  videoId: number;
+  path: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  quickHash: string | null;
+  status: FileStatus;
+  isPrimary: boolean;
+}
+
+export interface VideoDetail extends VideoSummary {
+  phash: string | null;
+  files: VideoFileDto[];
+  markers: MarkerDto[];
+  collectionIds: number[];
+}
+
+export interface SimilarVideo {
+  video: VideoSummary;
+  distance: number;
+}
+
+export interface PlaybackInfo {
+  strategy: PlaybackStrategy;
+  url: string;
+  container: string | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  durationMs: number | null;
+  fileId: number;
+  transcoded: boolean;
+}
+
+export interface CollectionDto {
+  id: number;
+  name: string;
+  description: string;
+  videoCount?: number;
+  createdAt: string;
+}
+
+export interface CollectionDetail extends CollectionDto {
+  videos: VideoSummary[];
+}
+
+export interface SavedFilterDto {
+  id: number;
+  name: string;
+  filterJson: string;
+  createdAt: string;
+}
+
+export interface LibraryRootDto {
+  id: number;
+  path: string;
+  name: string;
+  scanEnabled: boolean;
+  createdAt: string;
+  videoCount?: number;
+  missingCount?: number;
+}
+
+export interface JobDto {
+  id: number;
+  type: string;
+  status: JobStatus;
+  progress: number;
+  message: string;
+  error: string | null;
+  paramsJson: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface SettingsDto {
+  watchEnabled: boolean;
+  cacheBudgetMb: number;
+  autoplay: boolean;
+  defaultVolume: number;
+}
+
+export interface HealthDto {
+  ok: boolean;
+  version: string;
+  dbVersion: number;
+  ffmpeg: { available: boolean; version: string | null };
+  ffprobe: { available: boolean; version: string | null };
+  activeJob: JobDto | null;
+}
+
+export interface ServerEvent {
+  type: "job" | "job.done" | "library" | "hello" | "ping";
+  job?: JobDto;
+  jobId?: number;
+}

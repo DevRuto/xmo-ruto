@@ -1,0 +1,441 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type {
+  CollectionDetail,
+  CollectionDto,
+  HealthDto,
+  JobDto,
+  LibraryRootDto,
+  MarkerDto,
+  PlaybackInfo,
+  SavedFilterDto,
+  TagDto,
+  VideoDetail,
+  VideoListResult,
+  VideoSummary,
+} from "@xmo/shared";
+import { createTestEnv, makeClip, type TestEnv } from "./helpers";
+
+describe("xmo-ruto server (integration)", () => {
+  let env: TestEnv;
+  let root: LibraryRootDto;
+  let list: VideoListResult;
+  let replay: VideoSummary;
+  let other: VideoSummary;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const patch = (pathname: string, body: unknown) =>
+    env.json(pathname, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const del = (pathname: string) => env.json(pathname, { method: "DELETE" });
+
+  beforeAll(async () => {
+    env = createTestEnv();
+    makeClip(path.join(env.mediaDir, "Replay 2026-12-04 23-39-56.mkv"), { seconds: 2.5 });
+    makeClip(path.join(env.mediaDir, "sub", "holiday clip.mp4"), {
+      seconds: 3.2,
+      frequency: 660,
+      container: "mp4",
+    });
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("reports health and ffmpeg availability", async () => {
+    const health = await env.json<HealthDto>("/api/health");
+    expect(health.ok).toBe(true);
+    expect(health.ffmpeg.available).toBe(true);
+    expect(health.ffprobe.available).toBe(true);
+    expect(health.dbVersion).toBe(1);
+  });
+
+  it("adds a library root and scans the two clips", async () => {
+    root = await post("/api/library/roots", { path: env.mediaDir, name: "Sample clips" });
+    expect(root.id).toBeGreaterThan(0);
+    expect(root.path).toBe(path.resolve(env.mediaDir));
+
+    const dupRes = await env.req("/api/library/roots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: env.mediaDir }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    const badRes = await env.req("/api/library/roots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: path.join(env.root, "does-not-exist") }),
+    });
+    expect(badRes.status).toBe(400);
+
+    const job = await post("/api/library/scan", {});
+    expect(job.status).toBe("queued");
+    await env.ctx.jobs.idle();
+
+    const finished = await env.json<JobDto>(`/api/jobs/${job.id}`);
+    expect(finished.status).toBe("done");
+    expect(finished.progress).toBe(1);
+    expect(finished.message).toContain("2 added");
+  });
+
+  it("indexes metadata, thumbnails and scrub sprites", async () => {
+    list = await env.json<VideoListResult>("/api/videos");
+    expect(list.total).toBe(2);
+
+    replay = list.videos.find((v) => v.title === "Replay")!;
+    other = list.videos.find((v) => v.title === "holiday clip")!;
+    expect(replay).toBeTruthy();
+    expect(other).toBeTruthy();
+
+    expect(replay.recordedAt).toBe("2026-12-04T23:39:56.000Z");
+    expect(replay.durationMs).toBeGreaterThan(2000);
+    expect(replay.durationMs).toBeLessThan(3000);
+    expect(replay.width).toBe(320);
+    expect(replay.height).toBe(180);
+    expect(replay.fps).toBe(25);
+    expect(replay.videoCodec).toBe("h264");
+    expect(replay.audioCodec).toBe("aac");
+    expect(replay.container).toBe("matroska");
+    expect(replay.fileStatus).toBe("present");
+    expect(replay.thumbState).toBe("ready");
+    expect(replay.thumbKey).toBeTruthy();
+    expect(replay.spriteState).toBe("ready");
+    expect(replay.spriteKey).toBeTruthy();
+    expect(replay.spriteMeta?.intervalMs).toBe(1000);
+    expect(replay.spriteMeta?.sheetCount).toBeGreaterThanOrEqual(1);
+    expect(replay.spriteMeta?.frameCount).toBeGreaterThanOrEqual(2);
+
+    expect(other.recordedAt).toBeNull();
+    expect(other.container).toBe("mp4");
+
+    const detail = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    expect(detail.files).toHaveLength(1);
+    expect(detail.files[0]!.quickHash).toMatch(/^[0-9a-f]{40}$/);
+    expect(detail.files[0]!.path.endsWith("Replay 2026-12-04 23-39-56.mkv")).toBe(true);
+    expect(detail.phash).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("serves poster thumbnails and sprite sheets", async () => {
+    const thumbRes = await env.req(`/api/media/thumbs/${replay.id}?v=${replay.thumbKey}`);
+    expect(thumbRes.status).toBe(200);
+    expect(thumbRes.headers.get("content-type")).toBe("image/webp");
+    const thumb = new Uint8Array(await thumbRes.arrayBuffer());
+    expect(thumb.length).toBeGreaterThan(100);
+    // RIFF....WEBP
+    expect(String.fromCharCode(...thumb.slice(0, 4))).toBe("RIFF");
+    expect(String.fromCharCode(...thumb.slice(8, 12))).toBe("WEBP");
+
+    const spriteRes = await env.req(`/api/media/sprites/${replay.id}/0`);
+    expect(spriteRes.status).toBe(200);
+    expect(spriteRes.headers.get("content-type")).toBe("image/webp");
+    expect((await spriteRes.arrayBuffer()).byteLength).toBeGreaterThan(100);
+
+    const badSheet = await env.req(`/api/media/sprites/${replay.id}/99`);
+    expect(badSheet.status).toBe(404);
+  });
+
+  it("returns HLS playback for MKV and generates a playlist and segments", async () => {
+    const info = await env.json<PlaybackInfo>(`/api/videos/${replay.id}/playback`);
+    expect(info.strategy).toBe("hls");
+    expect(info.transcoded).toBe(false);
+    expect(info.url).toBe(`/api/media/videos/${replay.id}/hls/index.m3u8`);
+
+    const playlistRes = await env.req(info.url);
+    expect(playlistRes.status).toBe(200);
+    expect(playlistRes.headers.get("content-type")).toContain("mpegurl");
+    const playlist = await playlistRes.text();
+    expect(playlist).toContain("#EXTM3U");
+    expect(playlist).toContain("seg-00000.ts");
+    expect(playlist).toContain("#EXT-X-ENDLIST");
+
+    const segRes = await env.req(`/api/media/videos/${replay.id}/hls/seg-00000.ts`);
+    expect(segRes.status).toBe(200);
+    expect(segRes.headers.get("content-type")).toBe("video/mp2t");
+    expect((await segRes.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+
+    const missing = await env.req(`/api/media/videos/${replay.id}/hls/seg-99999.ts`);
+    expect(missing.status).toBe(404);
+    const traversal = await env.req(`/api/media/videos/${replay.id}/hls/..%2F..%2Fapp.db`);
+    expect(traversal.status).toBe(404);
+  });
+
+  it("serves direct MP4 playback with HTTP range support", async () => {
+    const info = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback`);
+    expect(info.strategy).toBe("direct");
+    expect(info.url).toBe(`/api/media/files/${info.fileId}/stream`);
+
+    const full = await env.req(info.url);
+    expect(full.status).toBe(200);
+    expect(full.headers.get("accept-ranges")).toBe("bytes");
+    expect(full.headers.get("content-type")).toBe("video/mp4");
+
+    const ranged = await env.req(info.url, { headers: { Range: "bytes=0-99" } });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toMatch(/^bytes 0-99\/\d+$/);
+    expect((await ranged.arrayBuffer()).byteLength).toBe(100);
+
+    const suffix = await env.req(info.url, { headers: { Range: "bytes=-50" } });
+    expect(suffix.status).toBe(206);
+    expect((await suffix.arrayBuffer()).byteLength).toBe(50);
+
+    const invalid = await env.req(info.url, { headers: { Range: "bytes=999999999-" } });
+    expect(invalid.status).toBe(416);
+  });
+
+  it("keeps metadata when a file is moved and flags missing files", async () => {
+    const oldPath = path.join(env.mediaDir, "Replay 2026-12-04 23-39-56.mkv");
+    const newPath = path.join(env.mediaDir, "renamed replay.mkv");
+    fs.renameSync(oldPath, newPath);
+    await env.scan();
+
+    const afterMove = await env.json<VideoListResult>("/api/videos");
+    expect(afterMove.total).toBe(2);
+    const moved = afterMove.videos.find((v) => v.id === replay.id)!;
+    expect(moved.title).toBe("Replay");
+    expect(moved.fileStatus).toBe("present");
+    const detail = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    expect(detail.files[0]!.path).toBe(newPath);
+
+    const parked = path.join(env.root, "parked.mkv");
+    fs.renameSync(newPath, parked);
+    await env.scan();
+    const missing = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    expect(missing.fileStatus).toBe("missing");
+    const playbackRes = await env.req(`/api/videos/${replay.id}/playback`);
+    expect(playbackRes.status).toBe(404);
+
+    fs.renameSync(parked, newPath);
+    await env.scan();
+    const restored = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    expect(restored.fileStatus).toBe("present");
+    expect(restored.id).toBe(replay.id);
+  });
+
+  it("supports tags, search, filters and video edits", async () => {
+    const tag = await post("/api/tags", { name: "Replay", color: "#818cf8" });
+    expect(tag.id).toBeGreaterThan(0);
+    const dupRes = await env.req("/api/tags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "replay" }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    const clipTag = await post("/api/tags", { name: "Holiday" });
+
+    const updated = await patch(`/api/videos/${replay.id}`, {
+      tagIds: [tag.id],
+      rating: 4,
+      favorite: true,
+      details: "A clutch play at the end.",
+    });
+    expect(updated.rating).toBe(4);
+    expect(updated.favorite).toBe(true);
+    expect(updated.tags.map((t: TagDto) => t.id)).toEqual([tag.id]);
+
+    const byTag = await env.json<VideoListResult>(`/api/videos?tagsAll=${tag.id}`);
+    expect(byTag.total).toBe(1);
+    expect(byTag.videos[0]!.id).toBe(replay.id);
+
+    const excluded = await env.json<VideoListResult>(`/api/videos?tagsExclude=${tag.id}`);
+    expect(excluded.total).toBe(1);
+    expect(excluded.videos[0]!.id).toBe(other.id);
+
+    const any = await env.json<VideoListResult>(`/api/videos?tagsAny=${tag.id},${clipTag.id}`);
+    expect(any.total).toBe(1);
+
+    const favs = await env.json<VideoListResult>("/api/videos?favorite=true&ratingMin=3");
+    expect(favs.total).toBe(1);
+
+    const search = await env.json<VideoListResult>("/api/videos?q=replay");
+    expect(search.total).toBe(1);
+    expect(search.videos[0]!.id).toBe(replay.id);
+
+    const noMatch = await env.json<VideoListResult>("/api/videos?q=zzzznotfound");
+    expect(noMatch.total).toBe(0);
+
+    const byTitle = await env.json<VideoListResult>("/api/videos?sort=title&order=asc");
+    expect(byTitle.videos.map((v) => v.title)).toEqual(["holiday clip", "Replay"]);
+
+    const byDuration = await env.json<VideoListResult>("/api/videos?sort=duration&order=desc");
+    expect(byDuration.videos[0]!.id).toBe(other.id);
+
+    const longOnly = await env.json<VideoListResult>("/api/videos?minDurationMs=3000");
+    expect(longOnly.videos.map((v) => v.id)).toEqual([other.id]);
+
+    const dateFiltered = await env.json<VideoListResult>("/api/videos?recordedFrom=2026-12-01&recordedTo=2026-12-31");
+    expect(dateFiltered.videos.map((v) => v.id)).toEqual([replay.id]);
+
+    const paged = await env.json<VideoListResult>("/api/videos?limit=1&offset=1&sort=title&order=asc");
+    expect(paged.videos).toHaveLength(1);
+    expect(paged.total).toBe(2);
+    expect(paged.videos[0]!.title).toBe("Replay");
+
+    const tagList = await env.json<TagDto[]>("/api/tags");
+    expect(tagList.find((t) => t.id === tag.id)?.videoCount).toBe(1);
+  });
+
+  it("supports markers, progress, played state and bulk edits", async () => {
+    const marker = await post(`/api/videos/${replay.id}/markers`, { startMs: 500, title: "Clutch" });
+    expect(marker.title).toBe("Clutch");
+    const withMarkers = await env.json<VideoListResult>("/api/videos?hasMarkers=true");
+    expect(withMarkers.videos.map((v) => v.id)).toEqual([replay.id]);
+
+    const patched = await patch(`/api/markers/${marker.id}`, { title: "Clutch play", startMs: 750 });
+    expect(patched.title).toBe("Clutch play");
+    expect(patched.startMs).toBe(750);
+
+    const progress = await post(`/api/videos/${replay.id}/progress`, { positionMs: 1234 });
+    expect(progress.resumeMs).toBe(1234);
+
+    const played = await post(`/api/videos/${replay.id}/played`);
+    expect(played.playCount).toBe(1);
+    expect(played.lastPlayedAt).toBeTruthy();
+    const playedFilter = await env.json<VideoListResult>("/api/videos?played=true");
+    expect(playedFilter.videos.map((v) => v.id)).toEqual([replay.id]);
+
+    const reset = await post(`/api/videos/${replay.id}/progress`, { positionMs: 2000, completed: true });
+    expect(reset.resumeMs).toBe(0);
+
+    const bulkTag = await post("/api/tags", { name: "Bulk" });
+    const bulk = await post("/api/videos/bulk", {
+      ids: [replay.id, other.id],
+      addTagIds: [bulkTag.id],
+      rating: 2,
+    });
+    expect(bulk.updated).toBe(2);
+    const both = await env.json<VideoListResult>(`/api/videos?tagsAll=${bulkTag.id}`);
+    expect(both.total).toBe(2);
+    expect(both.videos.every((v) => v.rating === 2)).toBe(true);
+
+    const removed = await post("/api/videos/bulk", {
+      ids: [replay.id, other.id],
+      removeTagIds: [bulkTag.id],
+    });
+    expect(removed.updated).toBe(2);
+    const none = await env.json<VideoListResult>(`/api/videos?tagsAll=${bulkTag.id}`);
+    expect(none.total).toBe(0);
+
+    const delMarker = await del(`/api/markers/${marker.id}`);
+    expect(delMarker.ok).toBe(true);
+    const noMarkers = await env.json<VideoListResult>("/api/videos?hasMarkers=true");
+    expect(noMarkers.total).toBe(0);
+  });
+
+  it("merges tags and deletes tags", async () => {
+    const source = await post("/api/tags", { name: "Merge source" });
+    const target = await post("/api/tags", { name: "Merge target" });
+    await patch(`/api/videos/${other.id}`, { tagIds: [source.id] });
+    const merged = await patch(`/api/tags/${source.id}`, { mergeIntoId: target.id });
+    expect(merged.ok).toBe(true);
+    const detail = await env.json<VideoDetail>(`/api/videos/${other.id}`);
+    expect(detail.tags.map((t) => t.id)).toContain(target.id);
+
+    const toDelete = await post("/api/tags", { name: "Temporary" });
+    await del(`/api/tags/${toDelete.id}`);
+    const tags = await env.json<TagDto[]>("/api/tags");
+    expect(tags.find((t) => t.id === toDelete.id)).toBeUndefined();
+  });
+
+  it("supports creators, collections, saved filters and similar videos", async () => {
+    const creator = await post("/api/creators", { name: "Ruto" });
+    const withCreator = await patch(`/api/videos/${replay.id}`, { creatorIds: [creator.id] });
+    expect(withCreator.creators.map((c: any) => c.id)).toEqual([creator.id]);
+    const byCreator = await env.json<VideoListResult>(`/api/videos?creators=${creator.id}`);
+    expect(byCreator.total).toBe(1);
+
+    const collection = await post("/api/collections", { name: "Best of", description: "Highlights" });
+    expect(collection.videoCount).toBe(0);
+    const added = await post(`/api/collections/${collection.id}/videos`, {
+      videoIds: [replay.id, other.id],
+    });
+    expect(added.added).toBe(2);
+
+    const detail = await env.json<CollectionDetail>(`/api/collections/${collection.id}`);
+    expect(detail.videos.map((v) => v.id)).toEqual([replay.id, other.id]);
+    expect(detail.videoCount).toBe(2);
+
+    const reordered = await patch(`/api/collections/${collection.id}/order`, {
+      videoIds: [other.id, replay.id],
+    });
+    expect(reordered.ok).toBe(true);
+    const afterReorder = await env.json<CollectionDetail>(`/api/collections/${collection.id}`);
+    expect(afterReorder.videos.map((v) => v.id)).toEqual([other.id, replay.id]);
+
+    const inCollection = await env.json<VideoListResult>(`/api/videos?collections=${collection.id}`);
+    expect(inCollection.total).toBe(2);
+
+    await del(`/api/collections/${collection.id}/videos/${other.id}`);
+    const afterRemove = await env.json<CollectionDetail>(`/api/collections/${collection.id}`);
+    expect(afterRemove.videos.map((v) => v.id)).toEqual([replay.id]);
+
+    const videoDetail = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    expect(videoDetail.collectionIds).toContain(collection.id);
+
+    const saved = await post("/api/saved-filters", {
+      name: "Favorites",
+      filter: { favorite: "true", sort: "title" },
+    });
+    expect(saved.name).toBe("Favorites");
+    const savedList = await env.json<SavedFilterDto[]>("/api/saved-filters");
+    expect(savedList).toHaveLength(1);
+    const decoded = JSON.parse(savedList[0]!.filterJson);
+    expect(decoded).toEqual({ favorite: "true", sort: "title" });
+    await del(`/api/saved-filters/${saved.id}`);
+
+    const similar = await env.json<{ items: { video: VideoSummary; distance: number }[] }>(
+      `/api/videos/${replay.id}/similar`,
+    );
+    expect(Array.isArray(similar.items)).toBe(true);
+
+    const collections = await env.json<CollectionDto[]>("/api/collections");
+    expect(collections.find((c) => c.id === collection.id)?.videoCount).toBe(1);
+
+    await del(`/api/collections/${collection.id}`);
+  });
+
+  it("rescanning without changes does not duplicate or re-report files", async () => {
+    const before = await env.json<VideoListResult>("/api/videos");
+    const job = await post("/api/library/scan", {});
+    await env.ctx.jobs.idle();
+    const finished = await env.json<JobDto>(`/api/jobs/${job.id}`);
+    expect(finished.status).toBe("done");
+    expect(finished.message).toContain("0 added, 0 updated");
+    const after = await env.json<VideoListResult>("/api/videos");
+    expect(after.total).toBe(before.total);
+  });
+
+  it("runs maintenance jobs and deletes videos from the catalog", async () => {
+    const cleanJob = await post("/api/library/maintenance", { task: "clean" });
+    await env.ctx.jobs.idle();
+    const done = await env.json<JobDto>(`/api/jobs/${cleanJob.id}`);
+    expect(done.status).toBe("done");
+
+    const thumbJob = await post("/api/library/maintenance", { task: "thumbs" });
+    await env.ctx.jobs.idle();
+    expect((await env.json<JobDto>(`/api/jobs/${thumbJob.id}`)).status).toBe("done");
+
+    const res = await env.req(`/api/videos/${other.id}`, { method: "DELETE" });
+    expect(res.status).toBe(200);
+    const gone = await env.req(`/api/videos/${other.id}`);
+    expect(gone.status).toBe(404);
+    const remaining = await env.json<VideoListResult>("/api/videos");
+    expect(remaining.total).toBe(1);
+    expect(remaining.videos[0]!.id).toBe(replay.id);
+
+    const logs = await env.json<JobDto[]>("/api/jobs?limit=5");
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs[0]!.id).toBeGreaterThanOrEqual(cleanJob.id);
+  });
+});

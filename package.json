@@ -1,0 +1,31 @@
+{
+  "name": "xmo-ruto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted video library with browser playback, scrub previews, tags and saved filters.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev -w @xmo/server",
+    "dev:web": "npm run dev -w @xmo/web",
+    "build": "npm run build -w @xmo/web && npm run build -w @xmo/server",
+    "start": "node apps/server/dist/index.js",
+    "test": "npm run test -w @xmo/shared && npm run test -w @xmo/server",
+    "typecheck": "npm run typecheck -w @xmo/shared && npm run typecheck -w @xmo/server && npm run typecheck -w @xmo/web",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}
