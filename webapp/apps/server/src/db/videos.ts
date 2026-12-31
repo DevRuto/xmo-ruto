@@ -30,6 +30,7 @@ export function toCreatorDto(row: any): CreatorDto {
     id: Number(row.id),
     name: row.name,
     description: row.description ?? "",
+    imageKey: row.image_key ?? null,
     videoCount: row.video_count !== undefined ? Number(row.video_count) : undefined,
   };
 }

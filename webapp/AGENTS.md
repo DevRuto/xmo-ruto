@@ -69,7 +69,7 @@ Run from the project root (`webapp`; Windows PowerShell; use `npm` — pnpm is n
 
 - `apps/web/dist` and `apps/server/dist` are build outputs (git-ignored); the server serves the built web directory at `XMO_WEB_DIR`.
 - `data/` and `videos/` are git-ignored. `data/` may contain a development catalog (seed tags/filters) — do not commit it; remove it to reset. `data/android-releases/` holds uploaded APKs.
-- Existing databases auto-migrate to schema v3; the server seeds the owner account `admin` / `ruto` when `users` is empty (`XMO_AUTH_USER`/`XMO_AUTH_PASSWORD` override). The web UI shows the first-run setup screen only if the users table is empty (for example after deleting the seed account). Tests/helpers seed `admin`/`test-pass` and inject Basic auth unless a test creates them.
+- Existing databases auto-migrate to schema v5; the server seeds the owner account `admin` / `ruto` when `users` is empty (`XMO_AUTH_USER`/`XMO_AUTH_PASSWORD` override). The web UI shows the first-run setup screen only if the users table is empty (for example after deleting the seed account). Tests/helpers seed `admin`/`test-pass` and inject Basic auth unless a test creates them.
 - Server tests and the E2E script need `ffmpeg`/`ffprobe` on PATH. The E2E script needs a running server and an installed Chromium-based browser.
 - The default data dir is resolved from the workspace root (found by walking up to the `package.json` with `workspaces`), not from the process cwd — this keeps `npm run dev -w @xmo/server` and `npm start` pointing at the same `data/`.
 - The Docker image's Debian ffmpeg (5.x) differs from a typical host ffmpeg (9.x); media flags used must remain compatible with both (verified for remux, sprites, thumbnails and HLS).

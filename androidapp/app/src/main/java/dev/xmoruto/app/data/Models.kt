@@ -33,6 +33,7 @@ data class CreatorDto(
     val id: Long,
     val name: String,
     val description: String = "",
+    val imageKey: String? = null,
     val videoCount: Int? = null,
 )
 

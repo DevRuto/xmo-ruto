@@ -1,4 +1,4 @@
-import type { VideoSummary } from "@xmo/shared";
+import type { CreatorDto, VideoSummary } from "@xmo/shared";
 
 export function formatDuration(ms: number | null | undefined): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return "--:--";
@@ -107,6 +107,11 @@ export function formatRelative(iso: string | null | undefined): string {
 export function thumbnailUrl(video: Pick<VideoSummary, "id" | "thumbKey">): string | null {
   if (!video.thumbKey) return null;
   return `/api/media/thumbs/${video.id}?v=${encodeURIComponent(video.thumbKey)}`;
+}
+
+export function creatorImageUrl(creator: Pick<CreatorDto, "id" | "imageKey">): string | null {
+  if (!creator.imageKey) return null;
+  return `/api/media/creators/${creator.id}/image?v=${encodeURIComponent(creator.imageKey)}`;
 }
 
 export function spriteSheetUrl(

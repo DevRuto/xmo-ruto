@@ -66,7 +66,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(4);
+    expect(health.dbVersion).toBe(5);
   });
 
   it("adds a library root and scans the two clips", async () => {
@@ -441,6 +441,54 @@ describe("xmo-ruto server (integration)", () => {
     expect(collections.find((c) => c.id === collection.id)?.videoCount).toBe(1);
 
     await del(`/api/collections/${collection.id}`);
+  });
+
+  it("stores, serves and clears creator images", async () => {
+    const creator = await post("/api/creators", { name: "Image Tester" });
+    expect(creator.imageKey).toBeNull();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const form = new FormData();
+    form.append("image", new Blob([png], { type: "image/png" }), "portrait.png");
+    const uploaded = await env.json<CreatorDto>(`/api/creators/${creator.id}/image`, {
+      method: "PUT",
+      body: form,
+    });
+    expect(uploaded.imageKey).toMatch(/\.png$/);
+    const imageDir = path.join(env.dataDir, "creator-images");
+    expect(fs.readdirSync(imageDir)).toEqual([`${creator.id}-${uploaded.imageKey}`]);
+
+    const served = await env.req(`/api/media/creators/${creator.id}/image`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await served.arrayBuffer()).equals(png)).toBe(true);
+
+    const png2 = Buffer.concat([png, Buffer.from([0])]);
+    const replaced = await env.json<CreatorDto>(`/api/creators/${creator.id}/image`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: png2.toString("base64") }),
+    });
+    expect(replaced.imageKey).not.toBe(uploaded.imageKey);
+    expect(fs.readdirSync(imageDir)).toEqual([`${creator.id}-${replaced.imageKey}`]);
+
+    const bad = await env.req(`/api/creators/${creator.id}/image`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: Buffer.from("not an image").toString("base64") }),
+    });
+    expect(bad.status).toBe(400);
+
+    const cleared = await env.json<CreatorDto>(`/api/creators/${creator.id}/image`, {
+      method: "DELETE",
+    });
+    expect(cleared.imageKey).toBeNull();
+    expect(fs.readdirSync(imageDir)).toEqual([]);
+    const missing = await env.req(`/api/media/creators/${creator.id}/image`);
+    expect(missing.status).toBe(404);
+    await del(`/api/creators/${creator.id}`);
   });
 
   it("rescanning without changes does not duplicate or re-report files", async () => {

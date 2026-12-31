@@ -181,6 +181,15 @@ export const api = {
     request<CreatorDto>(`/api/creators/${id}`, jsonInit("PATCH", body)),
   deleteCreator: (id: number) =>
     request<{ ok: boolean }>(`/api/creators/${id}`, { method: "DELETE" }),
+  uploadCreatorImage: (id: number, image: Blob, filename = "image") => {
+    const form = new FormData();
+    form.append("image", image, filename);
+    return request<CreatorDto>(`/api/creators/${id}/image`, { method: "PUT", body: form });
+  },
+  importCreatorImage: (id: number, imageBase64: string) =>
+    request<CreatorDto>(`/api/creators/${id}/image`, jsonInit("PUT", { imageBase64 })),
+  deleteCreatorImage: (id: number) =>
+    request<CreatorDto>(`/api/creators/${id}/image`, { method: "DELETE" }),
 
   collections: () => request<CollectionDto[]>("/api/collections"),
   collection: (id: number) => request<CollectionDetail>(`/api/collections/${id}`),

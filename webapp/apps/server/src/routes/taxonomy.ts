@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import {
@@ -13,6 +13,7 @@ import {
   deleteTag,
   getCollection,
   getCollectionDetail,
+  getCreator,
   listCollections,
   listCreators,
   listSavedFilters,
@@ -25,6 +26,13 @@ import {
   updateSavedFilter,
   updateTag,
 } from "../db/taxonomy";
+import {
+  creatorImageKey,
+  deleteCreatorImageFile,
+  detectImageMime,
+  MAX_CREATOR_IMAGE_BYTES,
+  saveCreatorImage,
+} from "../media/creatorImages";
 import { badRequest, conflict, idParam, isUniqueError, jsonBody, notFound } from "./helpers";
 
 const colorSchema = z
@@ -83,6 +91,47 @@ const savedFilterPatchSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   filter: z.record(z.string(), z.string()).optional(),
 });
+
+function isUploadedFile(value: unknown): value is File {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as File).arrayBuffer === "function" &&
+    typeof (value as File).size === "number"
+  );
+}
+
+async function readCreatorImageBytes(c: Context): Promise<Uint8Array> {
+  const contentType = c.req.header("content-type") ?? "";
+  if (contentType.toLowerCase().includes("application/json")) {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      throw badRequest("Invalid JSON body");
+    }
+    const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+    const base64 = typeof record.imageBase64 === "string" ? record.imageBase64 : "";
+    if (!base64.trim()) throw badRequest("imageBase64 is required");
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(base64)) throw badRequest("imageBase64 must be valid base64");
+    const bytes = Buffer.from(base64.replace(/\s+/g, ""), "base64");
+    if (bytes.byteLength === 0) throw badRequest("Image is empty");
+    return new Uint8Array(bytes);
+  }
+  let form: Record<string, string | File | (string | File)[]>;
+  try {
+    form = await c.req.parseBody();
+  } catch {
+    throw badRequest("Expected a multipart form upload with an image file");
+  }
+  const image = form.image;
+  if (!isUploadedFile(image)) throw badRequest("image: an image file is required");
+  if (image.size <= 0) throw badRequest("Image is empty");
+  if (image.size > MAX_CREATOR_IMAGE_BYTES) {
+    throw badRequest("Image is too large (max 5 MB)");
+  }
+  return new Uint8Array(await image.arrayBuffer());
+}
 
 export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
   // -------------------------------------------------------------------------
@@ -178,9 +227,48 @@ export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
     }
   });
 
-  app.delete("/api/creators/:id", (c) => {
+  app.put("/api/creators/:id/image", async (c) => {
     const id = idParam(c);
-    if (!deleteCreator(ctx.db, id)) throw notFound("Creator not found");
+    const current = getCreator(ctx.db, id);
+    if (!current) throw notFound("Creator not found");
+    const bytes = await readCreatorImageBytes(c);
+    if (bytes.byteLength > MAX_CREATOR_IMAGE_BYTES) {
+      throw badRequest("Image is too large (max 5 MB)");
+    }
+    const mime = detectImageMime(bytes);
+    if (!mime) throw badRequest("Unsupported image (use JPEG, PNG, WebP or GIF)");
+    const imageKey = creatorImageKey(bytes, mime);
+    await saveCreatorImage(ctx.config, id, imageKey, bytes);
+    try {
+      ctx.db.prepare("UPDATE creators SET image_key = ? WHERE id = ?").run(imageKey, id);
+    } catch (err) {
+      await deleteCreatorImageFile(ctx.config, id, imageKey);
+      throw err;
+    }
+    if (current.imageKey && current.imageKey !== imageKey) {
+      await deleteCreatorImageFile(ctx.config, id, current.imageKey);
+    }
+    ctx.bus.publish({ type: "library" });
+    return c.json(getCreator(ctx.db, id));
+  });
+
+  app.delete("/api/creators/:id/image", async (c) => {
+    const id = idParam(c);
+    const current = getCreator(ctx.db, id);
+    if (!current) throw notFound("Creator not found");
+    if (current.imageKey) {
+      ctx.db.prepare("UPDATE creators SET image_key = NULL WHERE id = ?").run(id);
+      await deleteCreatorImageFile(ctx.config, id, current.imageKey);
+      ctx.bus.publish({ type: "library" });
+    }
+    return c.json(getCreator(ctx.db, id));
+  });
+
+  app.delete("/api/creators/:id", async (c) => {
+    const id = idParam(c);
+    const current = getCreator(ctx.db, id);
+    if (!current || !deleteCreator(ctx.db, id)) throw notFound("Creator not found");
+    await deleteCreatorImageFile(ctx.config, id, current.imageKey);
     ctx.bus.publish({ type: "library" });
     return c.json({ ok: true });
   });

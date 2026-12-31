@@ -249,6 +249,13 @@ ALTER TABLE files ADD COLUMN trash_path TEXT;
 CREATE INDEX idx_videos_deleted_at ON videos(deleted_at);
 `,
   },
+  {
+    version: 5,
+    name: "creator-images",
+    sql: `
+ALTER TABLE creators ADD COLUMN image_key TEXT;
+`,
+  },
 ];
 
 export const latestSchemaVersion = migrations[migrations.length - 1]!.version;

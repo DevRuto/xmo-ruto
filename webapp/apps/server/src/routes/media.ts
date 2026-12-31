@@ -5,6 +5,7 @@ import type { SpriteMeta } from "@xmo/shared";
 import type { Hono } from "hono";
 import type { AppContext } from "../bootstrap";
 import { listRoots } from "../db/misc";
+import { creatorImagePath, imageMimeForKey } from "../media/creatorImages";
 import {
   ensureHlsPlaylist,
   getPrimaryFile,
@@ -88,6 +89,28 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
       status: 200,
       headers: {
         "Content-Type": "image/webp",
+        "Content-Length": String(buf.length),
+        "Cache-Control": "public, max-age=31536000, immutable",
+      },
+    });
+  });
+
+  app.get("/api/media/creators/:id/image", async (c) => {
+    const id = idParam(c);
+    const row = ctx.db.prepare("SELECT image_key FROM creators WHERE id = ?").get(id) as any;
+    if (!row?.image_key) throw notFound("Creator image not available");
+    const contentType = imageMimeForKey(row.image_key);
+    if (!contentType) throw notFound("Creator image not available");
+    let buf: Buffer;
+    try {
+      buf = await fs.promises.readFile(creatorImagePath(ctx.config, id, row.image_key));
+    } catch {
+      throw notFound("Creator image not available");
+    }
+    return new Response(new Uint8Array(buf), {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
         "Content-Length": String(buf.length),
         "Cache-Control": "public, max-age=31536000, immutable",
       },

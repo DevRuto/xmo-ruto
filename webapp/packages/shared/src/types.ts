@@ -28,6 +28,7 @@ export interface CreatorDto {
   id: number;
   name: string;
   description: string;
+  imageKey: string | null;
   videoCount?: number;
 }
 
