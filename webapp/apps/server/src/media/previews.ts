@@ -26,6 +26,28 @@ export function spriteSheetPath(config: AppConfig, spriteKey: string, sheetIndex
   );
 }
 
+export function videoThumbReady(db: Db, config: AppConfig, videoId: number): boolean {
+  const pf = getPrimaryFile(db, videoId);
+  if (!pf?.file) return false;
+  const key = previewKey(Number(pf.file.id), pf.file.quick_hash);
+  return (
+    pf.video.thumb_state === "ready" &&
+    pf.video.thumb_key === key &&
+    fs.existsSync(thumbFilePath(config, key))
+  );
+}
+
+export function videoSpriteReady(db: Db, config: AppConfig, videoId: number): boolean {
+  const pf = getPrimaryFile(db, videoId);
+  if (!pf?.file) return false;
+  const key = previewKey(Number(pf.file.id), pf.file.quick_hash);
+  return (
+    pf.video.sprite_state === "ready" &&
+    pf.video.sprite_key === key &&
+    fs.existsSync(spriteDir(config, key))
+  );
+}
+
 /** Generates (or verifies) the poster thumbnail for a video. Returns true when a thumb is ready. */
 export async function ensureVideoThumb(
   db: Db,
@@ -41,12 +63,7 @@ export async function ensureVideoThumb(
   const out = thumbFilePath(config, key);
   const update = db.prepare("UPDATE videos SET thumb_key = ?, thumb_state = ? WHERE id = ?");
 
-  if (
-    !opts.force &&
-    pf.video.thumb_state === "ready" &&
-    pf.video.thumb_key === key &&
-    fs.existsSync(out)
-  ) {
+  if (!opts.force && videoThumbReady(db, config, videoId)) {
     return true;
   }
   try {
@@ -77,12 +94,7 @@ export async function ensureVideoSprite(
     "UPDATE videos SET sprite_key = ?, sprite_meta = ?, sprite_state = ? WHERE id = ?",
   );
 
-  if (
-    !opts.force &&
-    pf.video.sprite_state === "ready" &&
-    pf.video.sprite_key === key &&
-    fs.existsSync(dir)
-  ) {
+  if (!opts.force && videoSpriteReady(db, config, videoId)) {
     return true;
   }
   try {
