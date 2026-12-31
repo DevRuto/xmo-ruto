@@ -45,6 +45,7 @@ app/src/main/java/dev/xmoruto/app/
 │   ├── pairing/                PairingScreen + PairServerDialog (URL, username/password or API key)
 │   ├── deck/                   DeckViewModel + DeckScreen (On deck, rows, shelves, scan)
 │   ├── library/                LibraryViewModel + LibraryScreen (search, chips, filter sheet, grid)
+│   ├── creators/               CreatorsViewModel + portrait card grid with images
 │   ├── collections/            CollectionsViewModel + list/detail screens
 │   ├── video/                  VideoViewModel + VideoScreen (ExoPlayer with OkHttpDataSource, actions)
 │   └── settings/               SettingsViewModel + SettingsScreen (connection, jobs, updates, switches)
@@ -79,7 +80,7 @@ Tests live in `app/src/test/java/dev/xmoruto/app/` (`data/`, `util/`). `XmoApiTe
 - **Update flow:** `AppViewModel` checks `GET /api/android/releases/latest` on startup and from Settings → About; a newer `versionCode` surfaces an `UpdateDialog`. `downloadUpdate()` downloads via `XmoApi.downloadRelease` (authenticated OkHttp, progress) into `cacheDir/updates/`, then opens the installer through `FileProvider` (`${applicationId}.fileprovider`, `res/xml/file_paths.xml`) and `REQUEST_INSTALL_PACKAGES`. If unknown-sources permission is missing it opens the system settings screen and keeps the downloaded APK for the retry. Update `build.gradle.kts` `versionCode`/`versionName` and publish with webapp's `npm run publish:android` (API key required). APKs must be signed with the same key as the installed app to update in place.
 - **Edge-to-edge:** `MainActivity` calls `enableEdgeToEdge` with dark system bars and `AppRoot`'s `Scaffold` supplies insets through `innerPadding`. Do not add hard-coded status-bar padding; pairing uses `systemBarsPadding()` + `imePadding()`.
 - **Fonts:** `res/font/bricolage_grotesque.ttf` and `jetbrains_mono.ttf` are variable fonts; `Theme.kt` declares weights via `FontVariation.Settings` (requires the file-level `ExperimentalTextApi` opt-in). Keep license texts in `licenses/` if the font files are updated.
-- **Generated/runtime files:** do not commit `local.properties`, `build/`, `app/build/`, `.gradle/`, `.kotlin/`, or `screenshots/` (all covered by `androidapp/.gitignore` or the root `.gitignore`).
+- **Generated/runtime files:** do not commit `local.properties`, `keystore.properties`, `*.jks`, `build/`, `app/build/`, `.gradle/`, `.kotlin/`, or `screenshots/` (all covered by `androidapp/.gitignore` or the root `.gitignore`).
 
 ## Testing checklist
 

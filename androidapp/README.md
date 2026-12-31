@@ -11,6 +11,7 @@ The app is a standalone Gradle project and does not import anything from `webapp
 - **Auto-update** — the app checks `GET /api/android/releases/latest` on startup and from Settings → About. When the server has a higher `versionCode`, an update dialog shows release notes and downloads the APK to the app cache with progress, then opens the system installer (`FileProvider` + `REQUEST_INSTALL_PACKAGES`). APKs are published from the web UI (Settings → Android app releases) or with `npm run publish:android`.
 - **Deck** — "Your deck." home screen with the On deck hero (resume bar, paused position), numbered Up next, Random with Reshuffle, Fresh from the scanner, Starred and Shelves rows built from the same `/api/stats` and `/api/videos` responses as the webapp.
 - **Library** — FTS search, sort and order, folder, watch state (unplayed / in progress / played), minimum rating, starred, tag matching, saved filters, optimistic star toggles and paginated loading.
+- **Creators** — browse the catalog as a portrait card grid with creator images, video counts and descriptions, filter by name, and tap a card to open the library filtered to that creator.
 - **Collections** — browse, create, open and delete collections; play or open their videos in the shared grid.
 - **Media3 ExoPlayer with OkHttp datasource** handles the playback strategy returned by `/api/videos/:id/playback`, sending the saved Authorization header for HLS playlists/segments and direct Range streams. Resume position, automatic play count on first playback, periodic progress saves, completion reset, pause/seek controls and a "Jump / Start over" resume strip.
 - **Metadata** — star, rate 1–5, mark played, and inspect technical details.
@@ -124,7 +125,7 @@ androidapp/
 └── AGENTS.md
 ```
 
-The screens mirror the webapp routes: `deck`, `library` (with optional folder id), `collections` → collection detail, `video/{id}`, and `settings`.
+The screens mirror the webapp routes: `deck`, `library` (with optional folder id and creator id), `creators`, `collections` → collection detail, `video/{id}`, and `settings`.
 
 ## API pairing notes
 
@@ -139,11 +140,11 @@ The screens mirror the webapp routes: `deck`, `library` (with optional folder id
 ## Known limits
 
 - No offline download/cache; playback and metadata always come from the paired server.
-- The app does not manage library folders, tags, creators, bulk edits, filename rules or the review queue; use the webapp for those. Scan and maintenance jobs can be triggered from Settings.
+- The app does not manage library folders, tags, creators, bulk edits, filename rules or the review queue; use the webapp for those. Creator portraits are read-only on Android and load from `GET /api/media/creators/:id/image`. Scan and maintenance jobs can be triggered from Settings.
 - One paired server at a time. Switching servers reloads the app against the new catalog.
 - No casting, picture-in-picture or background playback service; playback pauses when the app goes to the background.
 - Codec support for direct/HLS playback depends on the device's MediaCodec decoders; the webapp decides direct vs. HLS and remux vs. transcode.
-- The release build is unsigned/not minified by default. Add a signing config and enable shrinking before distributing. Android only installs an update APK in place when it is signed with the same key as the installed app; debug builds can only update debug builds.
+- The release build reads signing details from an untracked `androidapp/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and is unsigned/not minified when that file is absent. Add a signing config and enable shrinking before distributing. Android only installs an update APK in place when it is signed with the same key as the installed app; debug builds can only update debug builds.
 - Auto-update requires the `REQUEST_INSTALL_PACKAGES` permission and the user to allow "install unknown apps" for xmo-ruto the first time; Android always requires a tap to confirm each install.
 
 ## Fonts

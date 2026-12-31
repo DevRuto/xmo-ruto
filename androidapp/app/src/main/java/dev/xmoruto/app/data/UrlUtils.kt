@@ -32,6 +32,12 @@ fun buildApiUrl(baseUrl: String, path: String, query: List<Pair<String, String>>
     return builder.build().toString()
 }
 
+fun creatorImageUrl(baseUrl: String, creator: CreatorDto): String? {
+    val key = creator.imageKey ?: return null
+    val encoded = URLEncoder.encode(key, "UTF-8")
+    return resolveUrl(baseUrl, "/api/media/creators/${creator.id}/image?v=$encoded")
+}
+
 fun thumbnailUrl(baseUrl: String, video: VideoSummary): String? {
     val key = video.thumbKey ?: return null
     val encoded = URLEncoder.encode(key, "UTF-8")

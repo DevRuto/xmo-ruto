@@ -61,4 +61,12 @@ class UrlUtilsTest {
         assertTrue(thumbnailUrl("http://10.0.2.2:8420", 8, "k").endsWith("/api/media/thumbs/8?v=k"))
         assertNull(thumbnailUrl("http://10.0.2.2:8420", VideoSummary(id = 9, title = "No thumb")))
     }
+
+    @Test
+    fun buildsCreatorImageUrls() {
+        val creator = CreatorDto(id = 3, name = "Addie", imageKey = "abc def.jpg")
+        val url = creatorImageUrl("http://10.0.2.2:8420", creator)
+        assertEquals("http://10.0.2.2:8420/api/media/creators/3/image?v=abc+def.jpg", url)
+        assertNull(creatorImageUrl("http://10.0.2.2:8420", CreatorDto(id = 4, name = "No image")))
+    }
 }

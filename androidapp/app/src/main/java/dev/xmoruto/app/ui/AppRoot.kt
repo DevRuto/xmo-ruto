@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -57,6 +59,8 @@ import dev.xmoruto.app.ui.collections.CollectionsViewModel
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.PrimaryButton
 import dev.xmoruto.app.ui.components.ProgressBar
+import dev.xmoruto.app.ui.creators.CreatorsScreen
+import dev.xmoruto.app.ui.creators.CreatorsViewModel
 import dev.xmoruto.app.ui.deck.DeckScreen
 import dev.xmoruto.app.ui.deck.DeckViewModel
 import dev.xmoruto.app.ui.library.LibraryScreen
@@ -83,6 +87,7 @@ private enum class RootTab(
 ) {
     DECK("deck", "Deck", Icons.Outlined.Home, Icons.Rounded.Home),
     LIBRARY("library", "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
+    CREATORS("creators", "Creators", Icons.Outlined.People, Icons.Rounded.People),
     COLLECTIONS(
         "collections",
         "Collections",
@@ -107,6 +112,7 @@ fun AppRoot(
     val selectedTab = when {
         route == RootTab.DECK.route -> RootTab.DECK
         route?.startsWith("library") == true -> RootTab.LIBRARY
+        route == RootTab.CREATORS.route -> RootTab.CREATORS
         route == RootTab.COLLECTIONS.route -> RootTab.COLLECTIONS
         route == RootTab.SETTINGS.route -> RootTab.SETTINGS
         else -> null
@@ -150,17 +156,22 @@ fun AppRoot(
             }
 
             composable(
-                route = "library?rootId={rootId}",
+                route = "library?rootId={rootId}&creatorId={creatorId}",
                 arguments = listOf(
                     navArgument("rootId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                    navArgument("creatorId") {
                         type = NavType.LongType
                         defaultValue = -1L
                     },
                 ),
             ) { entry ->
                 val rootId = entry.arguments?.getLong("rootId")?.takeIf { it > 0 }
-                val viewModel = rememberAppViewModel("library:$baseUrl:${rootId ?: 0}") {
-                    LibraryViewModel(it.api, rootId)
+                val creatorId = entry.arguments?.getLong("creatorId")?.takeIf { it > 0 }
+                val viewModel = rememberAppViewModel("library:$baseUrl:${rootId ?: 0}:${creatorId ?: 0}") {
+                    LibraryViewModel(it.api, rootId, creatorId)
                 }
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -182,6 +193,21 @@ fun AppRoot(
                     onToggleTag = viewModel::toggleTag,
                     onApplySavedFilter = viewModel::applySavedFilter,
                     onOpenVideo = { videoId -> navController.navigate("video/$videoId") },
+                )
+            }
+
+            composable(RootTab.CREATORS.route) {
+                val viewModel = rememberAppViewModel("creators:$baseUrl") { CreatorsViewModel(it.api) }
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                CreatorsScreen(
+                    state = state,
+                    baseUrl = baseUrl,
+                    onRefresh = viewModel::refresh,
+                    onOpenCreator = { creatorId ->
+                        navController.navigate("library?creatorId=$creatorId") {
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
 

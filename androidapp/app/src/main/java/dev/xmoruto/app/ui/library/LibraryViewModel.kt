@@ -42,8 +42,12 @@ data class LibraryUiState(
 class LibraryViewModel(
     private val api: XmoApi,
     initialRootId: Long? = null,
+    initialCreatorId: Long? = null,
 ) : ViewModel() {
-    private val initialFilter = VideoFilter(rootId = initialRootId)
+    private val initialFilter = VideoFilter(
+        rootId = initialRootId,
+        creators = listOfNotNull(initialCreatorId),
+    )
 
     private val _state = MutableStateFlow(LibraryUiState(filter = initialFilter))
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()

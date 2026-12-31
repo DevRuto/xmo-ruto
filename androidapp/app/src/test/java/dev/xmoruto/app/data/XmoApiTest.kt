@@ -358,6 +358,20 @@ class XmoApiTest {
     }
 
     @Test
+    fun decodesCreatorPortraits() = runBlocking {
+        enqueue(
+            200,
+            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","videoCount":4}]""",
+        )
+
+        val creators = api.creators()
+        assertEquals("/api/creators", takeRequest().path)
+        assertEquals(1L, creators.single().id)
+        assertEquals("abc123.jpg", creators.single().imageKey)
+        assertEquals(4, creators.single().videoCount)
+    }
+
+    @Test
     fun downloadReleaseStreamsToFile() = runBlocking {
         enqueue(200, "APK-CONTENT")
         val dir = File(System.getProperty("java.io.tmpdir"), "xmo-api-test-${System.nanoTime()}")
