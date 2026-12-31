@@ -163,7 +163,9 @@ export function CollectionPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight text-white">{collection.name}</h1>
+            <h1 className="font-display text-[26px] font-semibold leading-none tracking-[-0.025em] text-[#f4efe6]">
+              {collection.name}
+            </h1>
             <div className="mt-0.5 text-xs text-zinc-500">
               {videos.length} video{videos.length === 1 ? "" : "s"}
               {collection.description ? ` · ${collection.description}` : ""}

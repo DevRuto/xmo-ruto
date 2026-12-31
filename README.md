@@ -4,10 +4,11 @@ A self-hosted video library: point it at folders of videos and browse, search, t
 
 ## Features
 
-- **Start page & rail** — a home screen with a greeting and library figures, then rows for Continue watching, Random (with Shuffle), Favorites, Recently added and Folders ("rooms" with stacked previews). The collapsible rail switches between full, icons-only and hidden and includes a folder tree, saved-filter tree and library totals.
+- **Replay-deck identity** — a warm graphite UI with amber signal colour and mint accents, set in Bricolage Grotesque (display) and JetBrains Mono (timestamps, stats, labels).
+- **Start page & rail** — the home screen has an "On deck" hero for the video you paused, then numbered rows for Up next, Random (Reshuffle), Fresh from the scanner, Starred and Shelves (fanned folder stacks). The collapsible rail switches between full, icons-only and hidden and includes a folder tree, saved-filter tree and library totals.
 - **Scan** — recursive folder scanning with incremental rescans, move/rename detection via content hash, missing-file tracking, `.xmoignore` support, and optional folder watching.
 - **Play in the browser** — direct range streaming for browser-friendly MP4/WebM; on-demand HLS remux (`-c copy`, no re-encode) for Matroska; transcode fallback for other codecs. Resume position, play count, markers, keyboard shortcuts, picture-in-picture, fullscreen.
-- **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Overlay captions, duration stamps, resume bars and selection checks appear on the cards.
+- **Thumbnails and scrub previews** — WebP posters plus ffmpeg sprite-sheet previews: hover-scrub cards and see frame previews while hovering or dragging the player timeline. Cards show a mono duration stamp, circular selection pick, amber star, resume bar and caption underneath (title, date, resolution, tags).
 - **Blur previews** — one-click privacy mode that blurs every thumbnail and scrub preview until hovered; persisted in the browser.
 - **Tags, creators, collections, markers** — full CRUD, bulk edits from the library, tag rename/merge, drag-and-drop or button-based collection ordering.
 - **Filters and saved filters** — FTS5 search, tags include-all / include-any / exclude, creators, collections, folder, rating, duration, resolution, recorded date, watch state (played / unplayed / in progress), markers. Filters live in the URL on `/library` and can be saved as smart collections.
@@ -26,7 +27,7 @@ npm start
 ```
 
 1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\videos`) and press **Scan all**.
-2. The start page (`http://127.0.0.1:8420/`) fills with Continue watching, Random, Favorites, Recently added and Folder sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** + the bulk bar to tag several videos at once.
+2. The start page (`http://127.0.0.1:8420/`, "Your deck.") shows the On deck hero plus Up next, Random, Fresh from the scanner, Starred and Shelves sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** / the card's circular pick + the bulk bar to tag several videos at once.
 
 ### Development
 

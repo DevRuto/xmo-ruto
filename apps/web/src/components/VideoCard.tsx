@@ -1,24 +1,32 @@
 import { Link } from "@tanstack/react-router";
 import { type SpriteMeta, spriteFrameAt, type VideoSummary } from "@xmo/shared";
-import { Check, Film, Heart } from "lucide-react";
+import { Check, Film, Star } from "lucide-react";
 import { type MouseEvent, useState } from "react";
-import { formatDuration, spriteSheetUrl, thumbnailUrl } from "../lib/format";
+import {
+  formatDuration,
+  formatRecorded,
+  formatRelative,
+  spriteSheetUrl,
+  thumbnailUrl,
+} from "../lib/format";
 import { cn } from "./ui";
 
 /**
- * Overlay-style media card ("piece"): 16:9 thumbnail with hover scrubbing,
- * duration stamp, resume progress bar, selection pick and a hover placard.
+ * Replay card: 16:9 shot with mono duration stamp, hover scrubbing, circular
+ * selection pick, resume bar, and a compact caption row underneath.
  */
 export function VideoCard({
   video,
   selected,
   selectionMode,
   onToggleSelect,
+  showCaption = true,
 }: {
   video: VideoSummary;
   selected?: boolean;
   selectionMode?: boolean;
   onToggleSelect?: () => void;
+  showCaption?: boolean;
 }) {
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
   const meta: SpriteMeta | null = video.spriteMeta;
@@ -49,23 +57,6 @@ export function VideoCard({
     onToggleSelect?.();
   };
 
-  const tagNames = video.tags
-    .slice(0, 2)
-    .map((tag) => tag.name)
-    .join(", ");
-  const baseMeta = [
-    "Video",
-    formatDuration(video.durationMs),
-    video.height ? `${video.height}p` : null,
-    tagNames || null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const metaLine =
-    hoverFrame !== null && meta
-      ? `${formatDuration(hoverFrame * meta.intervalMs)} · ${baseMeta}`
-      : baseMeta;
-
   return (
     <Link
       to="/videos/$id"
@@ -73,14 +64,10 @@ export function VideoCard({
       onClick={handleClick}
       draggable={false}
       aria-label={video.title}
-      className={cn(
-        "piece aspect-video w-full",
-        selected && "is-picked",
-        video.fileStatus === "missing" && "opacity-75",
-      )}
+      className={cn("piece group block", selected && "is-picked")}
     >
       <div
-        className="piece-media"
+        className="piece-shot"
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHoverFrame(null)}
       >
@@ -91,6 +78,7 @@ export function VideoCard({
             <Film className="h-8 w-8" />
           </div>
         )}
+
         {frame && meta && frame.sheet < meta.sheetCount && (
           <div
             className="piece-sprite"
@@ -101,44 +89,75 @@ export function VideoCard({
             }}
           />
         )}
+
+        {video.favorite && (
+          <Star className="pointer-events-none absolute left-2 top-2 z-[5] h-3.5 w-3.5 fill-indigo-400 text-indigo-400 drop-shadow" />
+        )}
+
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={handlePick}
+            aria-label={selected ? `Deselect ${video.title}` : `Select ${video.title}`}
+            aria-pressed={Boolean(selected)}
+            className={cn("piece-pick", video.favorite && "left-8")}
+          >
+            <Check strokeWidth={3} />
+          </button>
+        )}
+
+        {video.durationMs !== null && (
+          <span className="piece-stamp">{formatDuration(video.durationMs)}</span>
+        )}
+
+        {hoverFrame !== null && meta && (
+          <span className="piece-time">{formatDuration(hoverFrame * meta.intervalMs)}</span>
+        )}
+
+        {video.resumeMs > 1000 && video.durationMs ? (
+          <span className="piece-resume">
+            <i style={{ width: `${Math.min(100, (video.resumeMs / video.durationMs) * 100)}%` }} />
+          </span>
+        ) : null}
+
+        {video.fileStatus === "missing" && (
+          <span className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center bg-black/60 font-mono text-[11px] font-medium uppercase tracking-wider text-indigo-300">
+            Missing file
+          </span>
+        )}
       </div>
 
-      {video.favorite && (
-        <Heart className="pointer-events-none absolute left-2 top-2 z-[5] h-4 w-4 fill-rose-500 text-rose-500 drop-shadow" />
+      {showCaption && (
+        <div className="px-0.5 pt-2">
+          <div className="line-clamp-1 text-[13.5px] font-medium leading-5 text-zinc-100 transition-colors group-hover:text-indigo-200">
+            {video.title}
+          </div>
+          <div className="mt-0.5 flex h-4 items-center gap-1.5 overflow-hidden whitespace-nowrap font-mono text-[10.5px] leading-4 text-zinc-500">
+            <span>
+              {video.recordedAt
+                ? formatRecorded(video.recordedAt, true)
+                : formatRelative(video.createdAt)}
+            </span>
+            <span className="text-zinc-700">·</span>
+            <span>{video.height ? `${video.height}p` : (video.container ?? "video")}</span>
+            {video.tags.length > 0 && (
+              <>
+                <span className="text-zinc-700">·</span>
+                <span className="truncate text-indigo-300/80">{video.tags[0].name}</span>
+              </>
+            )}
+            {video.tags.length > 1 && (
+              <span className="shrink-0 text-zinc-600">+{video.tags.length - 1}</span>
+            )}
+            {video.resumeMs > 1000 && video.durationMs && (
+              <>
+                <span className="text-zinc-700">·</span>
+                <span className="shrink-0 text-indigo-400">{formatDuration(video.resumeMs)}</span>
+              </>
+            )}
+          </div>
+        </div>
       )}
-
-      {onToggleSelect && (
-        <button
-          type="button"
-          onClick={handlePick}
-          aria-label={selected ? `Deselect ${video.title}` : `Select ${video.title}`}
-          aria-pressed={Boolean(selected)}
-          className={cn("piece-pick", video.favorite && "left-8")}
-        >
-          <Check strokeWidth={3} />
-        </button>
-      )}
-
-      {video.durationMs !== null && (
-        <span className="piece-stamp">{formatDuration(video.durationMs)}</span>
-      )}
-
-      {video.resumeMs > 1000 && video.durationMs ? (
-        <span className="piece-resume">
-          <i style={{ width: `${Math.min(100, (video.resumeMs / video.durationMs) * 100)}%` }} />
-        </span>
-      ) : null}
-
-      {video.fileStatus === "missing" && (
-        <span className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center bg-black/60 text-xs font-semibold uppercase tracking-wider text-amber-300">
-          Missing file
-        </span>
-      )}
-
-      <span className="piece-placard">
-        <b>{video.title}</b>
-        <small>{metaLine}</small>
-      </span>
     </Link>
   );
 }

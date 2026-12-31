@@ -158,7 +158,9 @@ export function LibraryPage() {
       <div className="space-y-3 px-6 pb-3 pt-5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="mr-1">
-            <h1 className="text-xl font-semibold tracking-tight text-white">Library</h1>
+            <h1 className="font-display text-[28px] font-semibold leading-none tracking-[-0.025em] text-[#f4efe6]">
+              Library
+            </h1>
             <div className="h-4 text-xs text-zinc-500">
               {videosQuery.isLoading
                 ? "Loading…"

@@ -134,7 +134,9 @@ export function CreatorsPage() {
       <div className="mx-auto max-w-5xl px-6 pb-16 pt-5">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="mr-1">
-            <h1 className="text-xl font-semibold tracking-tight text-white">Creators</h1>
+            <h1 className="font-display text-[26px] font-semibold leading-none tracking-[-0.025em] text-[#f4efe6]">
+              Creators
+            </h1>
             <div className="text-xs text-zinc-500">
               {creators.length} creator{creators.length === 1 ? "" : "s"}
             </div>

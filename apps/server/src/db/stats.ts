@@ -1,4 +1,4 @@
-﻿import path from "node:path";
+import path from "node:path";
 import type { RootStats, StatsDto } from "@xmo/shared";
 import type { Db } from "./database";
 import { listRoots } from "./misc";

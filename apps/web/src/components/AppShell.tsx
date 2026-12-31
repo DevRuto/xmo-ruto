@@ -17,7 +17,7 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { useEventsState } from "../lib/events";
 import { formatBytes, formatCount, formatHours } from "../lib/format";
 import { usePrefs } from "../lib/prefs";
@@ -60,17 +60,20 @@ function RailLink({
       activeOptions={{ exact: exact ?? false }}
       title={collapsed ? label : undefined}
       className={cn(
-        "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100",
+        "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100",
         collapsed && "justify-center px-0 py-2.5",
       )}
       activeProps={{
-        className: "bg-surface-2 font-semibold text-white [&_svg]:text-indigo-400",
+        className:
+          "bg-gradient-to-r from-indigo-500/15 to-transparent font-semibold text-[#f4efe6] [&_svg]:text-indigo-400 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-[2px] before:-translate-y-1/2 before:rounded-full before:bg-indigo-400",
       }}
     >
       <Icon className="h-4 w-4 shrink-0 text-zinc-500" />
       {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
       {!collapsed && count !== undefined && count > 0 && (
-        <span className="text-[11px] tabular-nums text-zinc-500">{formatCount(count)}</span>
+        <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
+          {formatCount(count)}
+        </span>
       )}
     </Link>
   );
@@ -79,7 +82,7 @@ function RailLink({
 function GroupLabel({ children, collapsed }: { children: ReactNode; collapsed: boolean }) {
   if (collapsed) return <div className="mx-2 my-2 border-t border-line/60" />;
   return (
-    <div className="px-2.5 pb-1 pt-4 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+    <div className="px-2.5 pb-1 pt-4 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-600">
       {children}
     </div>
   );
@@ -102,7 +105,7 @@ function CollapsibleGroup({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center justify-between px-2.5 pb-1 pt-4 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-zinc-500 transition-colors hover:text-zinc-300"
+        className="flex w-full items-center justify-between px-2.5 pb-1 pt-4 font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-600 transition-colors hover:text-zinc-400"
       >
         {label}
         <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />
@@ -142,12 +145,15 @@ function RailContent({
           title="xmo-ruto — home"
           className={cn("flex items-center gap-2.5", collapsed && "justify-center")}
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-400 to-indigo-600 text-[#07101f] shadow-lg shadow-indigo-500/25">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#ffb35c] to-[#ff8a3c] text-[#1a1208] shadow-[0_6px_18px_-8px_rgba(255,159,67,0.8)]">
             <Play className="ml-0.5 h-4 w-4 fill-current" />
           </span>
           {!collapsed && (
-            <span className="whitespace-nowrap text-[16px] font-extrabold uppercase leading-none tracking-tight text-[#eef3ff]">
-              xmo<span className="text-indigo-400">-</span>ruto
+            <span className="flex items-baseline gap-1.5">
+              <span className="whitespace-nowrap font-display text-[19px] font-bold leading-none tracking-[-0.03em] text-[#f4efe6]">
+                xmo-ruto
+              </span>
+              <span className="mb-2 inline-block h-1.5 w-1.5 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(255,159,67,0.9)]" />
             </span>
           )}
         </Link>
@@ -222,9 +228,9 @@ function RailContent({
                   title={root.path}
                   className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
                 >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400/80" />
                   <span className="min-w-0 flex-1 truncate">{root.name}</span>
-                  <span className="text-[11px] tabular-nums text-zinc-500">
+                  <span className="font-mono text-[10.5px] tabular-nums text-zinc-500">
                     {formatCount(root.videos)}
                   </span>
                 </Link>
@@ -248,7 +254,7 @@ function RailContent({
                   title={item.name}
                   className="flex items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 text-[13px] text-zinc-400 transition-colors hover:bg-surface-2 hover:text-zinc-100"
                 >
-                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                  <Bookmark className="h-3.5 w-3.5 shrink-0 text-indigo-400/70" />
                   <span className="min-w-0 flex-1 truncate">{item.name}</span>
                 </Link>
               ))}
@@ -289,18 +295,19 @@ function RailContent({
           ))}
         {!collapsed && (
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 px-1 text-[11px] text-zinc-500">
+            <div className="flex items-center gap-2 px-1 font-mono text-[10px] uppercase tracking-[0.1em] text-zinc-500">
               {connected ? (
-                <Wifi className="h-3 w-3 text-emerald-400" />
+                <Wifi className="h-3 w-3 text-mint" />
               ) : (
                 <WifiOff className="h-3 w-3 text-amber-400" />
               )}
               <span>{connected ? "Live updates" : "Reconnecting…"}</span>
             </div>
             {stats && (
-              <div className="px-1 text-[11.5px] leading-snug text-zinc-500">
-                <span className="font-medium text-zinc-300">{formatHours(stats.hours)} h</span> of
-                video, <span className="font-medium text-zinc-300">{formatBytes(stats.bytes)}</span>
+              <div className="px-1 font-mono text-[10px] uppercase leading-relaxed tracking-[0.08em] text-zinc-500">
+                <span className="font-semibold text-indigo-300">{formatHours(stats.hours)} h</span>{" "}
+                recorded ·{" "}
+                <span className="font-semibold text-indigo-300">{formatBytes(stats.bytes)}</span>
               </div>
             )}
           </div>
@@ -316,7 +323,6 @@ export function AppShell() {
   const { data: stats } = useStats();
   const { data: savedFilters = [] } = useSavedFilters();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const glowRef = useRef<HTMLDivElement>(null);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   useEffect(() => {
@@ -324,18 +330,11 @@ export function AppShell() {
   }, [pathname]);
 
   useEffect(() => {
-    const onMove = (event: PointerEvent) => {
-      const el = glowRef.current;
-      if (!el) return;
-      el.style.background = `radial-gradient(620px circle at ${event.clientX}px ${event.clientY}px, rgba(79,157,255,0.085), transparent 62%)`;
-    };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setDrawerOpen(false);
     };
-    window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("pointermove", onMove);
       window.removeEventListener("keydown", onKey);
     };
   }, []);
@@ -343,9 +342,7 @@ export function AppShell() {
   const collapsed = railMode === "mini";
 
   return (
-    <div className="relative z-10 flex h-screen w-screen overflow-hidden text-zinc-200">
-      <div ref={glowRef} aria-hidden className="pointer-events-none fixed inset-0 z-0" />
-
+    <div className="relative flex h-screen w-screen overflow-hidden text-zinc-200">
       {activeJob && (
         <div className="fixed inset-x-0 top-0 z-[60] h-[3px] bg-indigo-950/60">
           <div
@@ -358,7 +355,7 @@ export function AppShell() {
       {railMode !== "hidden" && (
         <aside
           className={cn(
-            "hidden shrink-0 border-r border-line/70 bg-surface-1/70 backdrop-blur-md lg:flex lg:flex-col",
+            "hidden shrink-0 border-r border-line bg-surface-1 lg:flex lg:flex-col",
             collapsed ? "w-[68px]" : "w-[240px]",
           )}
         >

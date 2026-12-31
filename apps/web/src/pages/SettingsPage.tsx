@@ -175,7 +175,9 @@ export function SettingsPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20 pt-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-white">Settings</h1>
+          <h1 className="font-display text-[26px] font-semibold leading-none tracking-[-0.025em] text-[#f4efe6]">
+            Settings
+          </h1>
           <div className="text-xs text-zinc-500">
             Library folders, background jobs, playback caches and server status.
           </div>

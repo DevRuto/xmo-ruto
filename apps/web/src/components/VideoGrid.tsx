@@ -6,6 +6,7 @@ import { VideoCard } from "./VideoCard";
 
 const GAP = 12;
 const MIN_CARD = 250;
+const CAPTION_HEIGHT = 46;
 
 export function VideoGrid({
   videos,
@@ -47,7 +48,7 @@ export function VideoGrid({
   const innerWidth = Math.max(0, width - 48);
   const cols = Math.max(1, Math.min(7, Math.floor((innerWidth + GAP) / (MIN_CARD + GAP)) || 1));
   const cardWidth = cols > 0 ? (innerWidth - GAP * (cols - 1)) / cols : MIN_CARD;
-  const rowHeight = Math.round((cardWidth * 9) / 16) + GAP;
+  const rowHeight = Math.round((cardWidth * 9) / 16) + CAPTION_HEIGHT + GAP;
   const rowCount = Math.ceil(videos.length / cols);
 
   const virtualizer = useVirtualizer({

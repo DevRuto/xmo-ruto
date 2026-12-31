@@ -241,7 +241,7 @@ export function VideoPage() {
               }}
               maxLength={300}
               aria-label="Title"
-              className="-ml-2 w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xl font-semibold tracking-tight text-white outline-none transition-colors hover:border-line focus:border-indigo-500/70 focus:bg-surface-2"
+              className="-ml-2 w-full rounded-lg border border-transparent bg-transparent px-2 py-1 font-display text-[27px] font-semibold leading-tight tracking-[-0.025em] text-[#f4efe6] outline-none transition-colors hover:border-line focus:border-indigo-500/70 focus:bg-surface-2"
             />
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-xs text-zinc-500">
               <span>

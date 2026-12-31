@@ -1,4 +1,4 @@
-﻿import fs from "node:fs";
+import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
@@ -68,7 +68,7 @@ try {
   await shot("00-home");
 
   if (!hasVideos) {
-    console.log("  (no videos indexed â€” skipping home/library/video checks)");
+    console.log("  (no videos indexed — skipping home/library/video checks)");
   } else {
     const homeCards = page.locator("a[href^='/videos/']");
     check((await homeCards.count()) >= 1, `home renders ${await homeCards.count()} piece card(s)`);
@@ -108,7 +108,7 @@ try {
     }
 
     // Shuffle changes the random row (no assertion on content, just no errors).
-    const shuffle = page.getByRole("button", { name: "Shuffle" });
+    const shuffle = page.getByRole("button", { name: "Reshuffle" });
     if ((await shuffle.count()) > 0) {
       await shuffle.first().click();
       await page.waitForTimeout(400);
