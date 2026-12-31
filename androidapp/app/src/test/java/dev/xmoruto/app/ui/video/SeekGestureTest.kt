@@ -67,7 +67,9 @@ class SeekGestureTest {
 
     @Test
     fun momentumRangeIsCappedByWidthAndClipEnds() {
-        assertEquals(0..300, momentumPxRange(100_000L, 600_000L, 1_200f, 400))
+        assertEquals(0..480, momentumPxRange(100_000L, 600_000L, 1_200f, 400))
+        assertEquals(0..200, momentumPxRange(100_000L, 600_000L, 500f, 400))
+        assertEquals(0..500, momentumPxRange(100_000L, 600_000L, 4_000f, 400))
         assertEquals(-44..0, momentumPxRange(10_000L, 600_000L, -1_200f, 400))
         assertEquals(0..22, momentumPxRange(595_000L, 600_000L, 1_200f, 400))
         assertEquals((IntRange.EMPTY), momentumPxRange(600_000L, 600_000L, 1_200f, 400))

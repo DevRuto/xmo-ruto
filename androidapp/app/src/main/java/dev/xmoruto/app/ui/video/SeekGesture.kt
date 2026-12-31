@@ -7,7 +7,8 @@ import kotlin.math.roundToLong
 internal const val FULL_WIDTH_SEEK_MS = 90_000L
 internal const val DOUBLE_TAP_SEEK_MS = 10_000L
 internal const val SIDE_GESTURE_FRACTION = 0.30f
-internal const val MAX_MOMENTUM_WIDTH_FRACTION = 0.75f
+internal const val MAX_MOMENTUM_WIDTH_FRACTION = 1.25f
+internal const val MOMENTUM_TRAVEL_SECONDS = 0.40f
 private const val GESTURE_AXIS_LOCK_RATIO = 1.35f
 
 internal enum class DoubleTapRegion { REWIND, CENTER, FORWARD }
@@ -64,7 +65,8 @@ internal fun momentumPxRange(
     if (remainingMs <= 0L) return IntRange.EMPTY
     val remainingPx = (remainingMs * (viewportWidthPx / FULL_WIDTH_SEEK_MS.toFloat())).toInt()
     val capPx = (viewportWidthPx * MAX_MOMENTUM_WIDTH_FRACTION).roundToInt()
-    val extraPx = minOf(remainingPx, capPx)
+    val projectedPx = (abs(velocityPxPerSec) * MOMENTUM_TRAVEL_SECONDS).roundToInt()
+    val extraPx = minOf(remainingPx, capPx, projectedPx)
     if (extraPx <= 0) return IntRange.EMPTY
     return if (forward) 0..extraPx else -extraPx..0
 }

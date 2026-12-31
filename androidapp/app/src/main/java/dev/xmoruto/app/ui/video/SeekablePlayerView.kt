@@ -4,13 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.OverScroller
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -120,18 +120,22 @@ internal class SeekablePlayerView(
     private var durationMs = 0L
     private var startLevel = 0f
     private var velocityTracker: VelocityTracker? = null
-    private val seekScroller = OverScroller(context)
     private var momentumActive = false
     private var momentumBaseDragPx = 0f
+    private var momentumTravelPx = 0f
+    private var momentumStartTimeMs = 0L
+    private var momentumDurationMs = 1L
 
     private val hideHudRunnable = Runnable { hudState.reset() }
 
     private val momentumRunnable = object : Runnable {
         override fun run() {
             if (!momentumActive) return
-            val hasMore = seekScroller.computeScrollOffset()
-            updateSeekTarget(momentumBaseDragPx + seekScroller.currX)
-            if (hasMore && !seekScroller.isFinished) {
+            val elapsed = SystemClock.uptimeMillis() - momentumStartTimeMs
+            val fraction = (elapsed.toFloat() / momentumDurationMs).coerceIn(0f, 1f)
+            val eased = 1f - (1f - fraction) * (1f - fraction) * (1f - fraction)
+            updateSeekTarget(momentumBaseDragPx + momentumTravelPx * eased)
+            if (fraction < 1f) {
                 postOnAnimation(this)
             } else {
                 stopMomentum(commit = true)
@@ -268,7 +272,6 @@ internal class SeekablePlayerView(
         cancelScheduledHudHide()
         when (mode) {
             PlayerDragMode.SEEK -> {
-                seekScroller.forceFinished(true)
                 hudState.showSeek(startPositionMs, startPositionMs, durationMs)
             }
             PlayerDragMode.BRIGHTNESS -> {
@@ -322,13 +325,13 @@ internal class SeekablePlayerView(
         )
         if (range.isEmpty()) return false
         cancelScheduledHudHide()
-        seekScroller.forceFinished(true)
-        seekScroller.fling(0, 0, velocityX.roundToInt(), 0, range.first, range.last, 0, 0)
-        if (seekScroller.isFinished) return false
         mode = PlayerDragMode.NONE
         tracking = false
         momentumActive = true
         momentumBaseDragPx = releaseDragPx
+        momentumTravelPx = if (velocityX > 0f) range.last.toFloat() else range.first.toFloat()
+        momentumStartTimeMs = SystemClock.uptimeMillis()
+        momentumDurationMs = MOMENTUM_DURATION_MS
         postOnAnimation(momentumRunnable)
         return true
     }
@@ -336,7 +339,7 @@ internal class SeekablePlayerView(
     private fun stopMomentum(commit: Boolean) {
         if (!momentumActive) return
         momentumActive = false
-        seekScroller.forceFinished(true)
+        removeCallbacks(momentumRunnable)
         val target = hudState.targetPositionMs
         hudState.reset()
         parent?.requestDisallowInterceptTouchEvent(false)
@@ -425,6 +428,7 @@ internal class SeekablePlayerView(
         const val SEEK_HUD_MS = 700L
         const val PLAYBACK_HUD_MS = 600L
         const val MIN_MOMENTUM_VELOCITY = 350f
+        const val MOMENTUM_DURATION_MS = 180L
     }
 }
 
