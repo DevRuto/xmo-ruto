@@ -990,11 +990,18 @@ describe("misaka storage", () => {
       frequency: 880,
       container: "mp4",
     });
+    makeClip(path.join(env.mediaDir, "Other Clip.mp4"), {
+      seconds: 2.2,
+      frequency: 660,
+      container: "mp4",
+    });
     await env.scan();
     const creator = await post("/api/creators", { name: "Misaka Creator" });
     const list = await env.json<VideoListResult>("/api/videos");
     const video = list.videos.find((item) => item.title.includes("Creator Clip"))!;
+    const other = list.videos.find((item) => item.title.includes("Other Clip"))!;
     expect(video.onMisaka).toBe(false);
+    expect(other.onMisaka).toBe(false);
     await env.json(`/api/videos/${video.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1011,9 +1018,41 @@ describe("misaka storage", () => {
     expect(updated.files.find((file) => file.isPrimary)!.path).toBe(
       path.join(env.misakaDir!, "Creator Clip.mp4"),
     );
+    const otherAfter = await env.json<VideoDetail>(`/api/videos/${other.id}`);
+    expect(otherAfter.onMisaka).toBe(false);
+    expect(otherAfter.files.find((file) => file.isPrimary)!.path).toBe(
+      path.join(env.mediaDir, "Other Clip.mp4"),
+    );
 
     const again = await env.req(`/api/creators/${creator.id}/move-to-misaka`, { method: "POST" });
     expect(again.status).toBe(400);
+  });
+
+  it("relinks missing Misaka files that were restored to a library root", async () => {
+    const list = await env.json<VideoListResult>("/api/videos");
+    const video = list.videos.find((item) => item.title.includes("Misaka Clip"))!;
+    const detail = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    const file = detail.files.find((item) => item.isPrimary)!;
+    expect(file.path).toBe(path.join(env.misakaDir!, "sub", "Misaka Clip.mp4"));
+
+    const restored = path.join(env.mediaDir, "sub", "Misaka Clip.mp4");
+    fs.mkdirSync(path.dirname(restored), { recursive: true });
+    fs.copyFileSync(file.path, restored);
+    fs.rmSync(file.path);
+    env.ctx.db.prepare("UPDATE files SET status = 'missing' WHERE id = ?").run(file.id);
+
+    const result = await post("/api/misaka/relink", { videoIds: [video.id] });
+    expect(result.relinked).toEqual([
+      { fileId: file.id, videoId: video.id, from: file.path, to: restored },
+    ]);
+    expect(result.skipped).toEqual([]);
+
+    const after = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    expect(after.onMisaka).toBe(false);
+    expect(after.files.find((item) => item.id === file.id)!.path).toBe(restored);
+
+    const again = await post("/api/misaka/relink", { videoIds: [video.id] });
+    expect(again.relinked).toEqual([]);
   });
 
   it("is unavailable when XMO_MISAKA_DIR is unset", async () => {

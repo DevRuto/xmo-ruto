@@ -2,10 +2,10 @@
   "$schema": "https://app.kilo.ai/config.json",
   "permission": {
     "bash": {
-      "*": "allow",
-      "*ssh*": "deny",
+      "sftp *": "allow",
+      "ssh *": "deny",
       "scp *": "deny",
-      "sftp *": "deny"
+      "*": "allow"
     }
   }
 }

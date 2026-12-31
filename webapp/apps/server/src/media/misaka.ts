@@ -74,6 +74,139 @@ export function movableVideoIds(db: Db, misakaDir: string, videoIds: number[]): 
   return ids;
 }
 
+export interface MisakaRelinkEntry {
+  fileId: number;
+  videoId: number;
+  from: string;
+  to: string;
+}
+
+export interface MisakaRelinkFailure {
+  fileId: number;
+  videoId: number;
+  path: string;
+  reason: string;
+}
+
+export interface MisakaRelinkResult {
+  relinked: MisakaRelinkEntry[];
+  skipped: MisakaRelinkFailure[];
+}
+
+export async function relinkMissingMisakaFiles(
+  db: Db,
+  config: AppConfig,
+  opts: { videoIds?: number[] } = {},
+): Promise<MisakaRelinkResult> {
+  if (!config.misakaDir) {
+    throw Object.assign(new Error("Misaka storage is not configured (XMO_MISAKA_DIR)"), {
+      status: 400,
+    });
+  }
+  const misakaDir = config.misakaDir;
+  const misakaRoot = getMisakaRoot(db);
+  const roots = listRoots(db).filter(
+    (root) => root.id !== misakaRoot?.id && root.kind !== "misaka",
+  );
+
+  const uniqueIds = opts.videoIds
+    ? [...new Set(opts.videoIds.filter((id) => Number.isInteger(id) && id > 0))]
+    : null;
+  if (uniqueIds && !uniqueIds.length) return { relinked: [], skipped: [] };
+
+  const where = ["f.status = 'missing'", "v.deleted_at IS NULL"];
+  const params: number[] = [];
+  if (uniqueIds) {
+    where.push(`f.video_id IN (${uniqueIds.map(() => "?").join(",")})`);
+    params.push(...uniqueIds);
+  }
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.video_id, f.path, f.size_bytes, f.quick_hash, f.is_primary
+       FROM files f JOIN videos v ON v.id = f.video_id
+       WHERE ${where.join(" AND ")}
+       ORDER BY f.id`,
+    )
+    .all(...params) as unknown as {
+    id: number;
+    video_id: number;
+    path: string;
+    size_bytes: number;
+    quick_hash: string | null;
+    is_primary: number;
+  }[];
+
+  const relinked: MisakaRelinkEntry[] = [];
+  const skipped: MisakaRelinkFailure[] = [];
+  const now = nowIso();
+  for (const file of rows) {
+    if (!isPathInside(misakaDir, file.path)) continue;
+    const relative = path.relative(misakaDir, file.path);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      skipped.push({
+        fileId: Number(file.id),
+        videoId: Number(file.video_id),
+        path: file.path,
+        reason: "File path is not inside the Misaka root",
+      });
+      continue;
+    }
+    const expectedSize = Number(file.size_bytes);
+    let match: { path: string; size: number; mtimeMs: number; hash: string } | null = null;
+    let conflict = false;
+    for (const root of roots) {
+      const candidate = path.resolve(root.path, relative);
+      if (!isPathInside(root.path, candidate)) continue;
+      const taken = db
+        .prepare("SELECT 1 AS x FROM files WHERE path = ? AND id != ? LIMIT 1")
+        .get(candidate, file.id);
+      if (taken) {
+        conflict = true;
+        continue;
+      }
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(candidate);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile() || stat.size !== expectedSize) continue;
+      const hash = await quickHash(candidate, stat.size);
+      if (file.quick_hash && hash !== file.quick_hash) continue;
+      match = { path: candidate, size: stat.size, mtimeMs: stat.mtimeMs, hash };
+      break;
+    }
+    if (!match) {
+      skipped.push({
+        fileId: Number(file.id),
+        videoId: Number(file.video_id),
+        path: file.path,
+        reason: conflict
+          ? "Destination path is already in use"
+          : "No matching file found in a library root",
+      });
+      continue;
+    }
+    db.prepare(
+      "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, quick_hash = ?, status = 'present', updated_at = ? WHERE id = ?",
+    ).run(match.path, match.size, match.mtimeMs, match.hash, now, file.id);
+    if (file.is_primary) {
+      db.prepare("UPDATE videos SET size_bytes = ?, updated_at = ? WHERE id = ?").run(
+        match.size,
+        now,
+        file.video_id,
+      );
+    }
+    relinked.push({
+      fileId: Number(file.id),
+      videoId: Number(file.video_id),
+      from: file.path,
+      to: match.path,
+    });
+  }
+  return { relinked, skipped };
+}
+
 function sourceRootFor(roots: { path: string }[], filePath: string): string | null {
   let best: string | null = null;
   for (const root of roots) {
