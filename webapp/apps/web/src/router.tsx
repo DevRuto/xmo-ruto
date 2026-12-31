@@ -7,6 +7,7 @@ import { CreatorPage } from "./pages/CreatorPage";
 import { CreatorsPage } from "./pages/CreatorsPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { MisakaPage } from "./pages/MisakaPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TagsPage } from "./pages/TagsPage";
@@ -84,6 +85,12 @@ const trashRoute = createRoute({
   component: TrashPage,
 });
 
+const misakaRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/misaka",
+  component: MisakaPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   libraryRoute,
@@ -96,6 +103,7 @@ const routeTree = rootRoute.addChildren([
   collectionRoute,
   settingsRoute,
   trashRoute,
+  misakaRoute,
 ]);
 
 export const router = createRouter({

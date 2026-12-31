@@ -65,6 +65,7 @@ data class VideoSummary(
     val spriteMeta: SpriteMeta? = null,
     val spriteState: String = "pending",
     val fileStatus: String = "none",
+    val onMisaka: Boolean = false,
     val createdAt: String? = null,
     val updatedAt: String? = null,
     val tags: List<TagDto> = emptyList(),
@@ -109,6 +110,7 @@ data class VideoDetail(
     val spriteMeta: SpriteMeta? = null,
     val spriteState: String = "pending",
     val fileStatus: String = "none",
+    val onMisaka: Boolean = false,
     val createdAt: String? = null,
     val updatedAt: String? = null,
     val tags: List<TagDto> = emptyList(),
@@ -187,9 +189,17 @@ data class LibraryRootDto(
     val path: String,
     val name: String,
     val scanEnabled: Boolean = true,
+    val kind: String = "library",
     val createdAt: String? = null,
     val videoCount: Int? = null,
     val missingCount: Int? = null,
+)
+
+@Serializable
+data class MisakaStatusDto(
+    val configured: Boolean = false,
+    val path: String? = null,
+    val rootId: Long? = null,
 )
 
 @Serializable

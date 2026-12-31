@@ -4,6 +4,7 @@ import { getSettings } from "../db/misc";
 import type { Logger } from "../log";
 import { evictHlsCache, getPrimaryFile } from "../media/hls";
 import { probeAndUpdate } from "../media/ingest";
+import { moveVideosToMisaka } from "../media/misaka";
 import {
   ensureVideoSprite,
   ensureVideoThumb,
@@ -241,5 +242,10 @@ export function registerJobHandlers(deps: HandlerDeps): void {
       1,
       `Removed ${pruned.thumbs} thumbs, ${pruned.sprites} sprite dirs, ${removed} HLS caches`,
     );
+  });
+
+  jobs.register("move-misaka", async (ctx, params) => {
+    await moveVideosToMisaka({ db, config, log }, ctx, params?.videoIds);
+    bus.publish({ type: "library" });
   });
 }

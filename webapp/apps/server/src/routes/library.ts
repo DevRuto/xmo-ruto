@@ -65,6 +65,9 @@ export function registerLibraryRoutes(app: Hono, ctx: AppContext): void {
 
   app.delete("/api/library/roots/:id", (c) => {
     const id = idParam(c);
+    if (getRoot(ctx.db, id)?.kind === "misaka") {
+      throw badRequest("The Misaka folder is managed by the server and cannot be removed");
+    }
     if (!removeRoot(ctx.db, id)) throw notFound("Library root not found");
     ctx.onRootsChanged?.();
     ctx.bus.publish({ type: "library" });

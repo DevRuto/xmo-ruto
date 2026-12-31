@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +57,7 @@ import dev.xmoruto.app.ui.components.ErrorBanner
 import dev.xmoruto.app.ui.components.Kicker
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
+import dev.xmoruto.app.ui.components.PrimaryButton
 import dev.xmoruto.app.ui.components.SecondaryButton
 import dev.xmoruto.app.ui.components.SectionLabel
 import dev.xmoruto.app.ui.components.VideoCard
@@ -64,7 +67,9 @@ import dev.xmoruto.app.ui.theme.AmberLight
 import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
+import dev.xmoruto.app.ui.theme.Mint
 import dev.xmoruto.app.ui.theme.Surface0
+import dev.xmoruto.app.ui.theme.Surface1
 import dev.xmoruto.app.ui.theme.Surface2
 import dev.xmoruto.app.ui.theme.TextFaint
 import dev.xmoruto.app.ui.theme.TextMuted
@@ -85,6 +90,10 @@ fun CreatorDetailScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val creator = state.creator
     val error = state.error
+    var showMoveMisaka by rememberSaveable { mutableStateOf(false) }
+    val onMisakaCount = state.videos.count { it.onMisaka }
+    val canMoveToMisaka = state.misakaConfigured && state.total > 0 &&
+        !(state.videos.size >= state.total && state.videos.all { it.onMisaka })
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
@@ -128,6 +137,11 @@ fun CreatorDetailScreen(
                         baseUrl = baseUrl,
                         refreshing = state.refreshing,
                         error = error,
+                        onMisakaCount = onMisakaCount,
+                        canMoveToMisaka = canMoveToMisaka,
+                        movingToMisaka = state.movingToMisaka,
+                        misakaNotice = state.misakaNotice,
+                        onMoveToMisaka = { showMoveMisaka = true },
                         onRate = viewModel::rateCreator,
                         onRetry = viewModel::refresh,
                     )
@@ -173,6 +187,43 @@ fun CreatorDetailScreen(
                 }
             }
         }
+
+        if (showMoveMisaka && creator != null) {
+            AlertDialog(
+                onDismissRequest = { if (!state.movingToMisaka) showMoveMisaka = false },
+                containerColor = Surface1,
+                title = {
+                    Text("Move to Misaka", style = MaterialTheme.typography.headlineSmall, color = Ink)
+                },
+                text = {
+                    Text(
+                        text = "Copy all videos by “${creator.name}” to the local Misaka folder? The library will point to the new files, playback stays the same, and the B2 copies are deleted after each move completes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                },
+                confirmButton = {
+                    PrimaryButton(
+                        text = if (state.movingToMisaka) "Moving…" else "Move to Misaka",
+                        onClick = {
+                            viewModel.moveToMisaka()
+                            showMoveMisaka = false
+                        },
+                        enabled = !state.movingToMisaka,
+                        loading = state.movingToMisaka,
+                        icon = Icons.Rounded.Storage,
+                    )
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showMoveMisaka = false },
+                        enabled = !state.movingToMisaka,
+                    ) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -182,6 +233,11 @@ private fun CreatorHero(
     baseUrl: String,
     refreshing: Boolean,
     error: String?,
+    onMisakaCount: Int,
+    canMoveToMisaka: Boolean,
+    movingToMisaka: Boolean,
+    misakaNotice: String?,
+    onMoveToMisaka: () -> Unit,
     onRate: (Int) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -254,6 +310,12 @@ private fun CreatorHero(
                         text = "${formatCount(count)} video${if (count == 1) "" else "s"}",
                         color = TextFaint,
                     )
+                    if (onMisakaCount > 0) {
+                        MonoLabel(
+                            text = "$onMisakaCount ON MISAKA",
+                            color = Mint,
+                        )
+                    }
                     if (refreshing) {
                         CircularProgressIndicator(
                             color = Amber,
@@ -267,6 +329,23 @@ private fun CreatorHero(
         if (creator.description.isNotBlank()) {
             Spacer(Modifier.height(12.dp))
             CreatorDescription(creatorId = creator.id, text = creator.description)
+        }
+        if (canMoveToMisaka) {
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = "Move to Misaka",
+                onClick = onMoveToMisaka,
+                enabled = !movingToMisaka,
+                icon = Icons.Rounded.Storage,
+            )
+        }
+        if (misakaNotice != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = misakaNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = Mint,
+            )
         }
         Spacer(Modifier.height(14.dp))
         SectionLabel("Videos")

@@ -6,10 +6,12 @@ import dev.xmoruto.app.data.CreatorDto
 import dev.xmoruto.app.data.VideoFilter
 import dev.xmoruto.app.data.VideoSummary
 import dev.xmoruto.app.data.XmoApi
+import dev.xmoruto.app.data.apiOrDefault
 import dev.xmoruto.app.util.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +109,9 @@ data class CreatorDetailUiState(
     val total: Int = 0,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    val misakaConfigured: Boolean = false,
+    val movingToMisaka: Boolean = false,
+    val misakaNotice: String? = null,
 )
 
 class CreatorDetailViewModel(
@@ -146,8 +151,10 @@ class CreatorDetailViewModel(
                             ),
                         )
                     }
+                    val misaka = async { apiOrDefault(null) { api.misakaStatus() } }
                     val creator = creators.await().firstOrNull { it.id == creatorId }
                     val videos = result.await()
+                    val misakaStatus = misaka.await()
                     _state.update {
                         it.copy(
                             loading = false,
@@ -156,6 +163,7 @@ class CreatorDetailViewModel(
                             videos = videos.videos,
                             total = videos.total,
                             error = null,
+                            misakaConfigured = misakaStatus?.configured == true,
                         )
                     }
                 }
@@ -215,6 +223,65 @@ class CreatorDetailViewModel(
             } catch (error: Exception) {
                 _state.update { current ->
                     current.copy(creator = previous, error = errorText(error))
+                }
+            }
+        }
+    }
+
+    fun moveToMisaka() {
+        if (_state.value.movingToMisaka) return
+        _state.update {
+            it.copy(movingToMisaka = true, error = null, misakaNotice = null)
+        }
+        viewModelScope.launch {
+            try {
+                val job = api.moveCreatorToMisaka(creatorId)
+                _state.update {
+                    it.copy(
+                        movingToMisaka = false,
+                        misakaNotice = "Move to Misaka queued (job #${job.id})",
+                    )
+                }
+                waitForMisakaJob(job.id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(movingToMisaka = false, error = errorText(error)) }
+            }
+        }
+    }
+
+    private suspend fun waitForMisakaJob(jobId: Long) {
+        repeat(600) {
+            delay(2000)
+            val job = try {
+                api.job(jobId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return
+            }
+            when (job.status) {
+                "done" -> {
+                    _state.update { it.copy(misakaNotice = "Moved to Misaka") }
+                    refresh()
+                    return
+                }
+                "error", "cancelled" -> {
+                    _state.update {
+                        it.copy(
+                            error = job.error ?: if (job.status == "cancelled") "Move cancelled" else "Move to Misaka failed",
+                        )
+                    }
+                    return
+                }
+                else -> {
+                    val pct = (job.progress.coerceIn(0.0, 1.0) * 100).toInt()
+                    _state.update {
+                        it.copy(
+                            misakaNotice = "${job.message.ifBlank { "Moving to Misaka" }} ($pct%)",
+                        )
+                    }
                 }
             }
         }

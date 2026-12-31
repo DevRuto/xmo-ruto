@@ -86,6 +86,14 @@ export function useSettings() {
   return useQuery({ queryKey: ["settings"], queryFn: api.settings });
 }
 
+export function useMisakaStatus() {
+  return useQuery({ queryKey: ["misakaStatus"], queryFn: api.misakaStatus });
+}
+
+export function useMisakaOverview() {
+  return useQuery({ queryKey: ["misaka"], queryFn: api.misakaOverview });
+}
+
 export function useStats() {
   return useQuery({ queryKey: ["stats"], queryFn: api.stats });
 }
@@ -129,6 +137,7 @@ export function useInvalidateLibrary() {
           "trash",
           "roots",
           "folders",
+          "misaka",
         ].includes(String(query.queryKey[0])),
     });
   }, [qc]);

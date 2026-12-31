@@ -33,6 +33,30 @@ export async function quickHash(filePath: string, sizeBytes: number): Promise<st
   }
 }
 
+export function quickHashSync(filePath: string, sizeBytes: number): string {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const hash = crypto.createHash("sha1");
+    hash.update("xmo-oshash-v1");
+    if (sizeBytes <= HEAD_TAIL * 2) {
+      const buf = Buffer.allocUnsafe(Math.max(0, sizeBytes));
+      if (sizeBytes > 0) fs.readSync(fd, buf, 0, sizeBytes, 0);
+      hash.update(buf);
+    } else {
+      const head = Buffer.allocUnsafe(HEAD_TAIL);
+      const tail = Buffer.allocUnsafe(HEAD_TAIL);
+      fs.readSync(fd, head, 0, HEAD_TAIL, 0);
+      fs.readSync(fd, tail, 0, HEAD_TAIL, sizeBytes - HEAD_TAIL);
+      hash.update(head);
+      hash.update(tail);
+    }
+    hash.update(String(sizeBytes));
+    return hash.digest("hex");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 const N = 32;
 const COS: number[][] = Array.from({ length: N }, (_, x) =>
   Array.from({ length: N }, (_, u) => Math.cos(((2 * x + 1) * u * Math.PI) / (2 * N))),

@@ -128,7 +128,7 @@ class XmoApiTest {
                   "recordedAt": "2026-12-30T22:15:00.000Z",
                   "favorite": true, "durationMs": 93000, "width": 1920, "height": 1080,
                   "resumeMs": 31000, "playCount": 2, "thumbKey": "v4",
-                  "fileStatus": "present",
+                  "fileStatus": "present", "onMisaka": true,
                   "tags": [{ "id": 2, "name": "ambient", "color": "#63e6be" }],
                   "unknownFutureField": "ignored"
                 }
@@ -168,6 +168,7 @@ class XmoApiTest {
         assertEquals(24, result.offset)
         assertEquals("Late night replay", result.videos.single().title)
         assertTrue(result.videos.single().favorite)
+        assertTrue(result.videos.single().onMisaka)
         assertEquals(31_000L, result.videos.single().resumeMs)
         assertEquals("ambient", result.videos.single().tags.single().name)
         assertEquals("#63e6be", result.videos.single().tags.single().color)
@@ -458,6 +459,46 @@ class XmoApiTest {
         assertEquals(9L, result.jobId)
         assertTrue(progress.isNotEmpty())
         assertEquals(1f, progress.last(), 0.0001f)
+    }
+
+    @Test
+    fun misakaEndpointsDecodeStatusAndJobs() = runBlocking {
+        enqueue(200, """{"configured":true,"path":"/media/misaka","rootId":9}""")
+        enqueue(
+            202,
+            """{"id":31,"type":"move-misaka","status":"queued","progress":0.0,"message":"","error":null}""",
+        )
+        enqueue(202, """{"id":32,"type":"move-misaka","status":"queued"}""")
+        enqueue(200, """{"id":31,"type":"move-misaka","status":"done","progress":1.0}""")
+
+        val status = api.misakaStatus()
+        val statusRequest = takeRequest()
+        assertEquals("GET", statusRequest.method)
+        assertEquals("/api/misaka/status", statusRequest.path)
+        assertTrue(status.configured)
+        assertEquals("/media/misaka", status.path)
+        assertEquals(9L, status.rootId)
+
+        val videoJob = api.moveVideoToMisaka(4)
+        val videoRequest = takeRequest()
+        assertEquals("POST", videoRequest.method)
+        assertEquals("/api/videos/4/move-to-misaka", videoRequest.path)
+        assertEquals(31L, videoJob.id)
+        assertEquals("move-misaka", videoJob.type)
+        assertTrue(videoJob.isActive)
+
+        val creatorJob = api.moveCreatorToMisaka(7)
+        val creatorRequest = takeRequest()
+        assertEquals("POST", creatorRequest.method)
+        assertEquals("/api/creators/7/move-to-misaka", creatorRequest.path)
+        assertEquals(32L, creatorJob.id)
+
+        val finished = api.job(31)
+        val jobRequest = takeRequest()
+        assertEquals("GET", jobRequest.method)
+        assertEquals("/api/jobs/31", jobRequest.path)
+        assertEquals("done", finished.status)
+        assertFalse(finished.isActive)
     }
 
     @Test

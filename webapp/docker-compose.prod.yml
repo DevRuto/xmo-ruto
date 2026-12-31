@@ -8,8 +8,10 @@ services:
     volumes:
       - xmo-data:/data
       - /home/apps/media-b2/media/private:/media/library:rslave
+      - /home/apps/media/private:/media/misaka:rslave
     environment:
       XMO_DATA_DIR: /data
+      XMO_MISAKA_DIR: /media/misaka
       XMO_HOST: 0.0.0.0
       XMO_PORT: 8420
       TZ: America/New_York

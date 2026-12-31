@@ -13,6 +13,7 @@ export interface TestEnv {
   root: string;
   mediaDir: string;
   dataDir: string;
+  misakaDir: string | null;
   cleanup(): Promise<void>;
   req(pathname: string, init?: RequestInit): Promise<Response>;
   rawReq(pathname: string, init?: RequestInit): Promise<Response>;
@@ -58,17 +59,23 @@ export function makeClip(
   );
 }
 
-export function createTestEnv(prefix = "xmo-test-", opts: { initialUser?: boolean } = {}): TestEnv {
+export function createTestEnv(
+  prefix = "xmo-test-",
+  opts: { initialUser?: boolean; misaka?: boolean } = {},
+): TestEnv {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dataDir = path.join(root, "data");
   const mediaDir = path.join(root, "media");
   fs.mkdirSync(mediaDir, { recursive: true });
+  const misakaDir = opts.misaka ? path.join(root, "misaka") : null;
+  if (misakaDir) fs.mkdirSync(misakaDir, { recursive: true });
   const config = loadConfig(
     {
       XMO_DATA_DIR: dataDir,
       XMO_WEB_DIR: path.join(root, "web"),
       XMO_PORT: "8420",
       XMO_HOST: "127.0.0.1",
+      ...(misakaDir ? { XMO_MISAKA_DIR: misakaDir } : {}),
       ...(opts.initialUser === false
         ? {}
         : { XMO_AUTH_USER: "admin", XMO_AUTH_PASSWORD: "test-pass" }),
@@ -113,6 +120,7 @@ export function createTestEnv(prefix = "xmo-test-", opts: { initialUser?: boolea
     root,
     mediaDir,
     dataDir,
+    misakaDir,
     req,
     rawReq,
     json,

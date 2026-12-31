@@ -270,6 +270,34 @@ ALTER TABLE creators ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE jobs ADD COLUMN files_json TEXT;
 `,
   },
+  {
+    version: 8,
+    name: "misaka-root",
+    sql: `
+ALTER TABLE library_roots ADD COLUMN kind TEXT NOT NULL DEFAULT 'library';
+`,
+  },
+  {
+    version: 9,
+    name: "misaka-moves",
+    sql: `
+CREATE TABLE IF NOT EXISTS misaka_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL,
+  file_id INTEGER NOT NULL,
+  video_id INTEGER NOT NULL,
+  source_path TEXT NOT NULL,
+  destination_path TEXT,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT,
+  started_at TEXT,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_misaka_moves_job ON misaka_moves(job_id);
+CREATE INDEX IF NOT EXISTS idx_misaka_moves_status ON misaka_moves(status);
+`,
+  },
 ];
 
 export const latestSchemaVersion = migrations[migrations.length - 1]!.version;

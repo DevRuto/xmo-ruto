@@ -1,7 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type CreatorDto, defaultVideoFilter } from "@xmo/shared";
-import { ArrowLeft, ImagePlus, Pencil, Play, Trash2, Users, X } from "lucide-react";
+import {
+  ArrowLeft,
+  HardDriveDownload,
+  ImagePlus,
+  Pencil,
+  Play,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -17,7 +26,7 @@ import {
 import { VideoCard } from "../components/VideoCard";
 import { api } from "../lib/api";
 import { creatorImageUrl, errorMessage } from "../lib/format";
-import { useCreators, useInvalidateLibrary, useVideos } from "../lib/queries";
+import { useCreators, useInvalidateLibrary, useMisakaStatus, useVideos } from "../lib/queries";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -39,6 +48,7 @@ export function CreatorPage() {
   const invalidate = useInvalidateLibrary();
   const { data: creators = [], isLoading } = useCreators();
   const creator = creators.find((item) => item.id === id);
+  const { data: misakaStatus } = useMisakaStatus();
   const filter = useMemo(() => ({ ...defaultVideoFilter, creators: [id] }), [id]);
   const videosQuery = useVideos(filter);
   const videos = useMemo(
@@ -48,8 +58,11 @@ export function CreatorPage() {
   const total = videosQuery.data?.pages[0]?.total ?? 0;
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   if (isLoading) {
     return (
@@ -78,6 +91,9 @@ export function CreatorPage() {
 
   const image = creatorImageUrl(creator);
   const count = creator.videoCount ?? total;
+  const onMisakaCount = videos.filter((video) => video.onMisaka).length;
+  const allOnMisaka =
+    videos.length > 0 && videos.length >= count && onMisakaCount === videos.length;
 
   const rateCreator = async (rating: number) => {
     setActionError(null);
@@ -99,6 +115,22 @@ export function CreatorPage() {
     } catch (err) {
       setActionError(errorMessage(err));
       setBusy(false);
+    }
+  };
+
+  const confirmMoveToMisaka = async () => {
+    setMoving(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const job = await api.moveCreatorToMisaka(creator.id);
+      setMoveOpen(false);
+      setMoving(false);
+      setNotice(`Move to Misaka queued (job #${job.id}). Playback stays available while it runs.`);
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+    } catch (err) {
+      setActionError(errorMessage(err));
+      setMoving(false);
     }
   };
 
@@ -139,8 +171,15 @@ export function CreatorPage() {
                   onChange={(rating) => void rateCreator(rating)}
                 />
               </div>
-              <div className="mt-2 text-xs text-zinc-500">
-                {count} video{count === 1 ? "" : "s"}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <span>
+                  {count} video{count === 1 ? "" : "s"}
+                </span>
+                {onMisakaCount > 0 && (
+                  <span className="rounded border border-mint/30 bg-mint/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-mint">
+                    {onMisakaCount} on Misaka
+                  </span>
+                )}
               </div>
               {creator.description && <CreatorDescription text={creator.description} />}
               <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -161,6 +200,16 @@ export function CreatorPage() {
                 >
                   <Pencil className="h-3.5 w-3.5" /> Edit
                 </Button>
+                {misakaStatus?.configured && count > 0 && !allOnMisaka && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setMoveOpen(true)}
+                    title="Copy this creator's videos to the local Misaka folder and remove the B2 copies"
+                  >
+                    <HardDriveDownload className="h-3.5 w-3.5" /> Move to Misaka
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -177,6 +226,17 @@ export function CreatorPage() {
         {actionError && (
           <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
             {actionError}
+          </div>
+        )}
+        {notice && (
+          <div className="mb-3 flex flex-wrap items-center gap-x-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+            <span>{notice}</span>
+            <Link
+              to="/misaka"
+              className="underline decoration-emerald-400/50 hover:text-emerald-200"
+            >
+              View progress
+            </Link>
           </div>
         )}
 
@@ -235,6 +295,16 @@ export function CreatorPage() {
         danger
         busy={busy}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        title="Move to Misaka"
+        message={`Copy all videos by “${creator.name}” to the local Misaka folder? The library will point to the new files, playback stays the same, and the B2 copies are deleted after each move completes.`}
+        confirmLabel="Move to Misaka"
+        busy={moving}
+        onConfirm={() => void confirmMoveToMisaka()}
       />
     </div>
   );

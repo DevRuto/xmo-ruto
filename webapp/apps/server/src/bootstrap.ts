@@ -3,11 +3,12 @@ import { type AppConfig, dataPaths, type MediaEnv, mediaEnv } from "./config";
 import { ensureInitialUser } from "./db/auth";
 import { type Db, openDatabase } from "./db/database";
 import { migrate } from "./db/migrations";
-import { listVideoIdsNeedingIngest, markInterruptedJobs } from "./db/misc";
+import { ensureMisakaRoot, listVideoIdsNeedingIngest, markInterruptedJobs } from "./db/misc";
 import { EventBus } from "./jobs/bus";
 import { registerJobHandlers } from "./jobs/handlers";
 import { JobQueue } from "./jobs/queue";
 import { createLogger, type Logger } from "./log";
+import { recoverMisakaState } from "./media/misaka";
 
 export interface AppContext {
   db: Db;
@@ -39,12 +40,17 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
   const db = openDatabase(dataPaths.db(config.dataDir));
   migrate(db);
   ensureInitialUser(db, config.initialUser);
+  if (config.misakaDir) {
+    fs.mkdirSync(config.misakaDir, { recursive: true });
+    ensureMisakaRoot(db, config.misakaDir);
+  }
 
   const env = mediaEnv(config);
   const bus = new EventBus();
   const jobs = new JobQueue(db, bus, log, { concurrency: config.jobConcurrency });
   registerJobHandlers({ db, config, env, log, jobs, bus });
   markInterruptedJobs(db);
+  recoverMisakaState({ db, config, log }, { reason: "startup" });
   const ingestIds = listVideoIdsNeedingIngest(db);
   if (ingestIds.length > 0) jobs.enqueue("ingest", { videoIds: ingestIds });
 

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -116,6 +117,7 @@ import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
 import dev.xmoruto.app.ui.theme.LineSoft
+import dev.xmoruto.app.ui.theme.Mint
 import dev.xmoruto.app.ui.theme.MonoFont
 import dev.xmoruto.app.ui.theme.Surface0
 import dev.xmoruto.app.ui.theme.Surface1
@@ -156,6 +158,7 @@ fun VideoScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playerHandle = remember(videoId) { PlayerHandle() }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var showMoveMisaka by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -310,6 +313,10 @@ fun VideoScreen(
                                 onToggleFavorite = viewModel::toggleFavorite,
                                 onSetRating = viewModel::setRating,
                                 onMarkPlayed = viewModel::markPlayed,
+                                onMoveToMisaka = {
+                                    viewModel.dismissActionError()
+                                    showMoveMisaka = true
+                                },
                                 onOpenCreator = onOpenCreator,
                             )
                         }
@@ -381,6 +388,46 @@ fun VideoScreen(
                 }
             }
         }
+    }
+
+    if (showMoveMisaka) {
+        AlertDialog(
+            onDismissRequest = { if (!state.movingToMisaka) showMoveMisaka = false },
+            containerColor = Surface1,
+            title = {
+                Text("Move to Misaka", style = MaterialTheme.typography.headlineSmall, color = Ink)
+            },
+            text = {
+                Column {
+                    Text(
+                        text = "Copy “${state.video?.title.orEmpty()}” to the local Misaka folder? The library will point to the new file, playback stays the same, and the B2 copy is deleted after the move completes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                    state.actionError?.let { message ->
+                        Spacer(Modifier.height(10.dp))
+                        ErrorBanner(message = message)
+                    }
+                }
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = if (state.movingToMisaka) "Moving…" else "Move to Misaka",
+                    onClick = {
+                        viewModel.moveToMisaka()
+                        showMoveMisaka = false
+                    },
+                    enabled = !state.movingToMisaka,
+                    loading = state.movingToMisaka,
+                    icon = Icons.Rounded.Storage,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showMoveMisaka = false }, enabled = !state.movingToMisaka) {
+                    Text("Cancel", color = TextMuted)
+                }
+            },
+        )
     }
 
     if (showDelete) {
@@ -830,6 +877,7 @@ private fun VideoInfoSection(
     onToggleFavorite: () -> Unit,
     onSetRating: (Int) -> Unit,
     onMarkPlayed: () -> Unit,
+    onMoveToMisaka: () -> Unit,
     onOpenCreator: (Long) -> Unit,
 ) {
     val video = state.video ?: return
@@ -853,6 +901,10 @@ private fun VideoInfoSection(
             } else if (video.fileStatus == "mixed") {
                 Dot()
                 MonoLabel(text = "SOME FILES MISSING", color = AmberLight)
+            }
+            if (video.onMisaka) {
+                Dot()
+                MonoLabel(text = "MISAKA", color = Mint)
             }
         }
         Spacer(Modifier.height(9.dp))
@@ -932,6 +984,14 @@ private fun VideoInfoSection(
                 enabled = !state.saving,
                 icon = Icons.Rounded.CheckCircle,
             )
+            if (state.misakaConfigured && !video.onMisaka) {
+                SecondaryButton(
+                    text = "Move to Misaka",
+                    onClick = onMoveToMisaka,
+                    enabled = !state.movingToMisaka,
+                    icon = Icons.Rounded.Storage,
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -959,6 +1019,15 @@ private fun VideoInfoSection(
                 Spacer(Modifier.width(6.dp))
                 MonoLabel(text = "${video.rating}/5", color = TextMuted)
             }
+        }
+
+        if (state.misakaNotice != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = state.misakaNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = Mint,
+            )
         }
 
         if (state.actionError != null) {

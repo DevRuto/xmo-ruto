@@ -14,6 +14,7 @@ import {
   EyeOff,
   Film,
   FolderOpen,
+  HardDrive,
   House,
   Inbox,
   ListVideo,
@@ -44,6 +45,7 @@ const JOB_LABELS: Record<string, string> = {
   "thumbs-backfill": "Rebuilding thumbnails",
   "sprites-backfill": "Rebuilding scrub previews",
   clean: "Cleaning caches",
+  "move-misaka": "Moving to Misaka",
 };
 
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
@@ -404,6 +406,13 @@ function RailContent({
 
         <GroupLabel collapsed={collapsed}>Manage</GroupLabel>
         <RailLink
+          to="/misaka"
+          icon={HardDrive}
+          label="Misaka"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
+        <RailLink
           to="/trash"
           icon={Trash2}
           label="Trash"
@@ -424,7 +433,7 @@ function RailContent({
         {activeJob &&
           (collapsed ? (
             <Link
-              to="/settings"
+              to={activeJob.type === "move-misaka" ? "/misaka" : "/settings"}
               title={`${JOB_LABELS[activeJob.type] ?? activeJob.type} — ${activeJob.message}`}
               className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-500/25 bg-indigo-500/10"
             >
@@ -432,7 +441,7 @@ function RailContent({
             </Link>
           ) : (
             <Link
-              to="/settings"
+              to={activeJob.type === "move-misaka" ? "/misaka" : "/settings"}
               onClick={onNavigate}
               className="block rounded-lg border border-indigo-500/25 bg-indigo-500/10 p-2.5 transition-colors hover:bg-indigo-500/15"
             >
@@ -551,7 +560,7 @@ export function AppShell() {
 
         {activeJob && (
           <Link
-            to="/settings"
+            to={activeJob.type === "move-misaka" ? "/misaka" : "/settings"}
             className="hidden items-center gap-2 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-indigo-200 transition-colors hover:bg-indigo-500/15 sm:flex"
             title={`${JOB_LABELS[activeJob.type] ?? activeJob.type} — ${activeJob.message}`}
           >

@@ -10,6 +10,7 @@ import dev.xmoruto.app.data.apiOrDefault
 import dev.xmoruto.app.util.errorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,9 @@ data class VideoUiState(
     val actionError: String? = null,
     val saving: Boolean = false,
     val deleting: Boolean = false,
+    val misakaConfigured: Boolean = false,
+    val movingToMisaka: Boolean = false,
+    val misakaNotice: String? = null,
 )
 
 class VideoViewModel(
@@ -67,6 +71,7 @@ class VideoViewModel(
                 }
                 loadPlayback()
                 loadSimilar()
+                loadMisakaStatus()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -103,6 +108,84 @@ class VideoViewModel(
         viewModelScope.launch {
             val items = apiOrDefault(emptyList<VideoSummary>()) { api.similar(videoId) }
             _state.update { it.copy(similar = items.filter { item -> item.id != videoId }) }
+        }
+    }
+
+    private fun loadMisakaStatus() {
+        viewModelScope.launch {
+            val status = apiOrDefault(null) { api.misakaStatus() } ?: return@launch
+            _state.update { it.copy(misakaConfigured = status.configured) }
+        }
+    }
+
+    fun moveToMisaka() {
+        if (_state.value.movingToMisaka) return
+        _state.update {
+            it.copy(movingToMisaka = true, actionError = null, misakaNotice = null)
+        }
+        viewModelScope.launch {
+            try {
+                val job = api.moveVideoToMisaka(videoId)
+                _state.update {
+                    it.copy(
+                        movingToMisaka = false,
+                        misakaNotice = "Move to Misaka queued (job #${job.id})",
+                    )
+                }
+                waitForMisakaJob(job.id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(movingToMisaka = false, actionError = errorText(error)) }
+            }
+        }
+    }
+
+    private suspend fun waitForMisakaJob(jobId: Long) {
+        repeat(600) {
+            delay(2000)
+            val job = try {
+                api.job(jobId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return
+            }
+            when (job.status) {
+                "done" -> {
+                    val updated = try {
+                        api.video(videoId)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
+                    _state.update { current ->
+                        current.copy(
+                            video = updated ?: current.video,
+                            misakaNotice = if (updated?.onMisaka == true) "Moved to Misaka" else "Move to Misaka finished",
+                            actionError = null,
+                        )
+                    }
+                    return
+                }
+                "error", "cancelled" -> {
+                    _state.update {
+                        it.copy(
+                            actionError = job.error ?: if (job.status == "cancelled") "Move cancelled" else "Move to Misaka failed",
+                        )
+                    }
+                    return
+                }
+                else -> {
+                    val pct = (job.progress.coerceIn(0.0, 1.0) * 100).toInt()
+                    _state.update {
+                        it.copy(
+                            misakaNotice = "${job.message.ifBlank { "Moving to Misaka" }} ($pct%)",
+                        )
+                    }
+                }
+            }
         }
     }
 

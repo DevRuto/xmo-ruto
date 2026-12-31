@@ -1,7 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { VideoDetail } from "@xmo/shared";
-import { ArrowLeft, FileWarning, Heart, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  FileWarning,
+  HardDriveDownload,
+  Heart,
+  RefreshCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AssignmentEditor } from "../components/AssignmentsEditor";
 import { MultiPicker } from "../components/Picker";
@@ -28,7 +36,13 @@ import {
   thumbnailUrl,
   toDateTimeLocal,
 } from "../lib/format";
-import { useCollections, useInvalidateLibrary, useSimilar, useVideo } from "../lib/queries";
+import {
+  useCollections,
+  useInvalidateLibrary,
+  useMisakaStatus,
+  useSimilar,
+  useVideo,
+} from "../lib/queries";
 
 function InfoRow({
   label,
@@ -72,6 +86,7 @@ export function VideoPage() {
   const videoQuery = useVideo(id);
   const video = videoQuery.data;
   const { data: collections = [] } = useCollections();
+  const { data: misakaStatus } = useMisakaStatus();
   const similarQuery = useSimilar(id);
 
   const playerRef = useRef<PlayerHandle>(null);
@@ -80,8 +95,11 @@ export function VideoPage() {
   const [recorded, setRecorded] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     if (!video) return;
@@ -213,6 +231,22 @@ export function VideoPage() {
     }
   };
 
+  const confirmMoveToMisaka = async () => {
+    setMoving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const job = await api.moveVideoToMisaka(id);
+      setMoveOpen(false);
+      setMoving(false);
+      setNotice(`Move to Misaka queued (job #${job.id}). Playback stays available while it runs.`);
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+    } catch (err) {
+      setError(errorMessage(err));
+      setMoving(false);
+    }
+  };
+
   const collectionOptions = collections.map((collection) => ({
     id: collection.id,
     name: collection.name,
@@ -250,6 +284,11 @@ export function VideoPage() {
               {video.code && (
                 <span className="font-mono text-[11px] text-indigo-300/80">{video.code}</span>
               )}
+              {video.onMisaka && (
+                <span className="rounded border border-mint/30 bg-mint/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-mint">
+                  Misaka
+                </span>
+              )}
               {video.fileStatus === "missing" && (
                 <span className="text-amber-300">File missing</span>
               )}
@@ -270,6 +309,16 @@ export function VideoPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {misakaStatus?.configured && !video.onMisaka && hasPlayable && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setMoveOpen(true)}
+                title="Copy this video to the local Misaka folder and remove the B2 copy"
+              >
+                <HardDriveDownload className="h-4 w-4" /> Move to Misaka
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="icon"
@@ -300,6 +349,17 @@ export function VideoPage() {
         {error && (
           <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
             {error}
+          </div>
+        )}
+        {notice && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+            <span>{notice}</span>
+            <Link
+              to="/misaka"
+              className="underline decoration-emerald-400/50 hover:text-emerald-200"
+            >
+              View progress
+            </Link>
           </div>
         )}
 
@@ -493,6 +553,16 @@ export function VideoPage() {
         danger
         busy={deleting}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        title="Move to Misaka"
+        message={`Copy “${video.title}” to the local Misaka folder? The library will point to the new file, playback stays the same, and the B2 copy is deleted after the move completes.`}
+        confirmLabel="Move to Misaka"
+        busy={moving}
+        onConfirm={() => void confirmMoveToMisaka()}
       />
     </div>
   );

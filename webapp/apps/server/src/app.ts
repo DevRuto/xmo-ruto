@@ -8,6 +8,7 @@ import { registerAuthRoutes } from "./routes/auth";
 import { registerKeyRoutes } from "./routes/keys";
 import { registerLibraryRoutes } from "./routes/library";
 import { registerMediaRoutes } from "./routes/media";
+import { registerMisakaRoutes } from "./routes/misaka";
 import { registerPendingRoutes } from "./routes/pending";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTaxonomyRoutes } from "./routes/taxonomy";
@@ -101,6 +102,7 @@ export function createApp(ctx: AppContext): Hono {
   registerTrashRoutes(app, ctx);
   registerTaxonomyRoutes(app, ctx);
   registerMediaRoutes(app, ctx);
+  registerMisakaRoutes(app, ctx);
   registerAndroidRoutes(app, ctx);
 
   app.notFound(async (c) => {

@@ -47,6 +47,7 @@ const JOB_LABELS: Record<string, string> = {
   "thumbs-backfill": "Rebuild thumbnails",
   "sprites-backfill": "Rebuild scrub previews",
   clean: "Clean caches",
+  "move-misaka": "Move to Misaka",
 };
 
 const JOB_STATUS_STYLES: Record<string, string> = {
@@ -473,6 +474,7 @@ export function SettingsPage() {
                       <span className="truncate text-sm font-medium text-zinc-100">
                         {root.name}
                       </span>
+                      {root.kind === "misaka" && <Badge color="#63e6be">Misaka</Badge>}
                       {root.videoCount ? (
                         <Badge>
                           {root.videoCount} file{root.videoCount === 1 ? "" : "s"}
@@ -484,27 +486,32 @@ export function SettingsPage() {
                     </div>
                     <div className="mt-0.5 break-all font-mono text-[11px] text-zinc-500">
                       {root.path}
+                      {root.kind === "misaka" && " · managed destination for Move to Misaka"}
                     </div>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void startScan(root.id)}
-                    disabled={scanBusy !== null}
-                    title="Scan this folder"
-                  >
-                    {scanBusy === root.id ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
-                    Scan
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setRemoving(root)}
-                    title="Remove folder"
-                    aria-label={`Remove ${root.name}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-zinc-500 hover:text-red-400" />
-                  </Button>
+                  {root.kind !== "misaka" && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void startScan(root.id)}
+                        disabled={scanBusy !== null}
+                        title="Scan this folder"
+                      >
+                        {scanBusy === root.id ? <Spinner /> : <RefreshCw className="h-3.5 w-3.5" />}
+                        Scan
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setRemoving(root)}
+                        title="Remove folder"
+                        aria-label={`Remove ${root.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-zinc-500 hover:text-red-400" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>

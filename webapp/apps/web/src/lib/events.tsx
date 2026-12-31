@@ -33,6 +33,7 @@ const LIBRARY_KEYS = [
   "similar",
   "stats",
   "pending",
+  "misaka",
 ];
 
 export function EventsProvider({ children }: { children: ReactNode }) {
@@ -65,6 +66,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => {});
       void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void qc.invalidateQueries({ queryKey: ["misaka"] });
     };
 
     es.onopen = () => {
@@ -97,6 +99,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
           setActiveJobs((prev) => prev.filter((item) => item.id !== job.id));
         }
         void qc.invalidateQueries({ queryKey: ["jobs"] });
+        void qc.invalidateQueries({ queryKey: ["misaka"] });
         if (event.type === "job.done") {
           invalidateLibrary();
           void qc.invalidateQueries({ queryKey: ["health"] });

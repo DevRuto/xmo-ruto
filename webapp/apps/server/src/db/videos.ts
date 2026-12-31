@@ -9,7 +9,7 @@ import type {
   VideoFilter,
   VideoSummary,
 } from "@xmo/shared";
-import { normalizeFolderPath } from "../paths";
+import { isPathInside, normalizeFolderPath } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
 
 function escapeLike(value: string): string {
@@ -107,9 +107,14 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
 
   const fileRows = db
     .prepare(
-      `SELECT video_id, status, COUNT(*) AS c FROM files WHERE video_id IN (${placeholders}) GROUP BY video_id, status`,
+      `SELECT video_id, path, status, is_primary, id FROM files WHERE video_id IN (${placeholders})
+       ORDER BY is_primary DESC, id ASC`,
     )
     .all(...ids) as any[];
+  const misakaRoot = db
+    .prepare("SELECT path FROM library_roots WHERE kind = 'misaka' ORDER BY id LIMIT 1")
+    .get() as { path: string } | undefined;
+  const misakaPath = misakaRoot?.path ?? null;
 
   const tagsBy = new Map<number, TagDto[]>();
   for (const row of tagRows) {
@@ -129,10 +134,14 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
   for (const row of markerRows) markerCountBy.set(row.video_id, Number(row.c));
 
   const fileStatusBy = new Map<number, string>();
+  const primaryPresentPathBy = new Map<number, string>();
   for (const row of fileRows) {
-    const current = fileStatusBy.get(row.video_id) ?? "";
+    const videoId = Number(row.video_id);
     const status = row.status === "present" ? "+" : "-";
-    fileStatusBy.set(row.video_id, current + status.repeat(Number(row.c)));
+    fileStatusBy.set(videoId, (fileStatusBy.get(videoId) ?? "") + status);
+    if (row.status === "present" && !primaryPresentPathBy.has(videoId)) {
+      primaryPresentPathBy.set(videoId, row.path);
+    }
   }
 
   return rows.map((row) => {
@@ -142,6 +151,8 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
     const hasMissing = fileFlags.includes("-");
     const fileStatus: VideoSummary["fileStatus"] =
       hasPresent && hasMissing ? "mixed" : hasPresent ? "present" : hasMissing ? "missing" : "none";
+    const primaryPath = primaryPresentPathBy.get(id);
+    const onMisaka = Boolean(misakaPath && primaryPath && isPathInside(misakaPath, primaryPath));
     return {
       id,
       title: row.title,
@@ -169,6 +180,7 @@ export function hydrateVideos(db: Db, rows: any[]): VideoSummary[] {
       spriteMeta: parseSpriteMeta(row.sprite_meta ?? null),
       spriteState: row.sprite_state ?? "pending",
       fileStatus,
+      onMisaka,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       tags: tagsBy.get(id) ?? [],

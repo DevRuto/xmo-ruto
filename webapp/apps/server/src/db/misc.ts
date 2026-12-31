@@ -5,6 +5,7 @@ import {
   type JobDto,
   type JobStatus,
   type LibraryRootDto,
+  type LibraryRootKind,
   type SettingsDto,
   sanitizeFilenameRules,
 } from "@xmo/shared";
@@ -82,6 +83,7 @@ function rowToRoot(row: any): LibraryRootDto {
     path: row.path,
     name: row.name,
     scanEnabled: Boolean(row.scan_enabled),
+    kind: row.kind === "misaka" ? "misaka" : "library",
     createdAt: row.created_at,
   };
 }
@@ -121,13 +123,47 @@ export function findRootByPath(db: Db, rawPath: string): LibraryRootDto | null {
   return match ? rowToRoot(match) : null;
 }
 
-export function addRoot(db: Db, rawPath: string, name?: string): LibraryRootDto {
+export function addRoot(
+  db: Db,
+  rawPath: string,
+  name?: string,
+  opts: { kind?: LibraryRootKind; scanEnabled?: boolean } = {},
+): LibraryRootDto {
   const normalized = normalizeRootPath(rawPath);
   const finalName = (name?.trim() || path.basename(normalized) || normalized).slice(0, 120);
   const result = db
-    .prepare("INSERT INTO library_roots(path, name, scan_enabled, created_at) VALUES (?, ?, 1, ?)")
-    .run(normalized, finalName, nowIso());
+    .prepare(
+      "INSERT INTO library_roots(path, name, scan_enabled, kind, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .run(
+      normalized,
+      finalName,
+      opts.scanEnabled === false ? 0 : 1,
+      opts.kind ?? "library",
+      nowIso(),
+    );
   return getRoot(db, Number(result.lastInsertRowid))!;
+}
+
+export function ensureMisakaRoot(db: Db, misakaDir: string): LibraryRootDto {
+  const normalized = normalizeRootPath(misakaDir);
+  const existing = findRootByPath(db, normalized);
+  if (existing) {
+    if (existing.kind !== "misaka" || existing.scanEnabled) {
+      db.prepare("UPDATE library_roots SET kind = 'misaka', scan_enabled = 0 WHERE id = ?").run(
+        existing.id,
+      );
+    }
+    return getRoot(db, existing.id)!;
+  }
+  return addRoot(db, normalized, "Misaka", { kind: "misaka", scanEnabled: false });
+}
+
+export function getMisakaRoot(db: Db): LibraryRootDto | null {
+  const row = db
+    .prepare("SELECT * FROM library_roots WHERE kind = 'misaka' ORDER BY id LIMIT 1")
+    .get() as any;
+  return row ? rowToRoot(row) : null;
 }
 
 export function updateRoot(
@@ -220,6 +256,31 @@ export function getJobRow(db: Db, id: number): JobDto | null {
 export function listJobRows(db: Db, limit = 20): JobDto[] {
   const rows = db.prepare("SELECT * FROM jobs ORDER BY id DESC LIMIT ?").all(limit) as any[];
   return rows.map(rowToJob);
+}
+
+export function listJobRowsByType(db: Db, type: string, limit = 20): JobDto[] {
+  const rows = db
+    .prepare("SELECT * FROM jobs WHERE type = ? ORDER BY id DESC LIMIT ?")
+    .all(type, limit) as any[];
+  return rows.map(rowToJob);
+}
+
+export function getRawSetting<T = unknown>(db: Db, key: string): T | null {
+  const row = db.prepare("SELECT value_json FROM settings WHERE key = ?").get(key) as
+    | { value_json: string }
+    | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.value_json) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function setRawSetting(db: Db, key: string, value: unknown): void {
+  db.prepare(
+    "INSERT INTO settings(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+  ).run(key, JSON.stringify(value));
 }
 
 export function updateJobRow(

@@ -5,6 +5,7 @@ export type SpriteState = "pending" | "ready" | "failed";
 export type FileStatus = "present" | "missing" | "trashed";
 export type PlaybackStrategy = "direct" | "hls";
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
+export type LibraryRootKind = "library" | "misaka";
 
 export interface SpriteMeta {
   tileW: number;
@@ -70,6 +71,7 @@ export interface VideoSummary {
   spriteMeta: SpriteMeta | null;
   spriteState: SpriteState;
   fileStatus: "present" | "missing" | "mixed" | "none";
+  onMisaka: boolean;
   createdAt: string;
   updatedAt: string;
   tags: TagDto[];
@@ -152,9 +154,60 @@ export interface LibraryRootDto {
   path: string;
   name: string;
   scanEnabled: boolean;
+  kind: LibraryRootKind;
   createdAt: string;
   videoCount?: number;
   missingCount?: number;
+}
+
+export interface MisakaStatusDto {
+  configured: boolean;
+  path: string | null;
+  rootId: number | null;
+}
+
+export type MisakaMoveStatus =
+  "pending" | "copying" | "copied" | "relocated" | "done" | "failed" | "cancelled";
+
+export interface MisakaMoveDto {
+  id: number;
+  jobId: number;
+  fileId: number;
+  videoId: number;
+  title: string | null;
+  sourcePath: string;
+  destinationPath: string | null;
+  sizeBytes: number;
+  status: MisakaMoveStatus;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface MisakaRecoveryReportDto {
+  ranAt: string;
+  reason: string;
+  ok: boolean;
+  tempFilesRemoved: number;
+  movesCompleted: number;
+  strayCopiesRemoved: number;
+  leftoverSourcesRemoved: number;
+  hashChecked: number;
+  hashFailures: number;
+  issues: string[];
+  actions: string[];
+}
+
+export interface MisakaOverviewDto {
+  status: MisakaStatusDto;
+  totals: {
+    videos: number;
+    files: number;
+    bytes: number;
+  };
+  jobs: JobDto[];
+  moves: MisakaMoveDto[];
+  recovery: MisakaRecoveryReportDto | null;
 }
 
 export interface JobDto {

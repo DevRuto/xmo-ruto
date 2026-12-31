@@ -20,6 +20,7 @@ import type {
   VideoSummary,
 } from "@xmo/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createMisakaMove, updateMisakaMove } from "../src/db/misaka";
 import { createTestEnv, makeClip, type TestEnv } from "./helpers";
 
 describe("xmo-ruto server (integration)", () => {
@@ -67,7 +68,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ok).toBe(true);
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
-    expect(health.dbVersion).toBe(7);
+    expect(health.dbVersion).toBe(9);
     expect(health.activeJobs).toEqual([]);
   });
 
@@ -895,5 +896,327 @@ describe("filename mapping auto-import", () => {
     expect(env.ctx.jobs.get(alpha2.id)?.status).toBe("done");
     expect(env.ctx.jobs.get(beta1.id)?.status).toBe("done");
     expect(env.ctx.jobs.activeJobs()).toHaveLength(0);
+  });
+});
+
+describe("misaka storage", () => {
+  let env: TestEnv;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    env = createTestEnv("xmo-misaka-", { misaka: true });
+    await env.json("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewNewFiles: false }),
+    });
+    makeClip(path.join(env.mediaDir, "sub", "Misaka Clip.mp4"), {
+      seconds: 2,
+      container: "mp4",
+    });
+    await post("/api/library/roots", { path: env.mediaDir, name: "B2 library" });
+    await env.scan();
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("registers the Misaka root and reports status", async () => {
+    const status = await env.json<{
+      configured: boolean;
+      path: string | null;
+      rootId: number | null;
+    }>("/api/misaka/status");
+    expect(status.configured).toBe(true);
+    expect(status.path).toBe(path.resolve(env.misakaDir!));
+    expect(status.rootId).toBeGreaterThan(0);
+
+    const roots = await env.json<LibraryRootDto[]>("/api/library/roots");
+    const misakaRoot = roots.find((root) => root.kind === "misaka");
+    expect(misakaRoot?.name).toBe("Misaka");
+    expect(misakaRoot?.scanEnabled).toBe(false);
+    const del = await env.req(`/api/library/roots/${misakaRoot!.id}`, { method: "DELETE" });
+    expect(del.status).toBe(400);
+  });
+
+  it("moves a video to Misaka in the background and keeps playback working", async () => {
+    const list = await env.json<VideoListResult>("/api/videos");
+    const video = list.videos.find((item) => item.title.includes("Misaka Clip"));
+    expect(video).toBeTruthy();
+    expect(video!.onMisaka).toBe(false);
+    const before = await env.json<VideoDetail>(`/api/videos/${video!.id}`);
+    const beforeFile = before.files.find((file) => file.isPrimary)!;
+    expect(beforeFile.path.startsWith(env.mediaDir)).toBe(true);
+
+    const job = await post(`/api/videos/${video!.id}/move-to-misaka`);
+    expect(job.type).toBe("move-misaka");
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(job.id)?.status).toBe("done");
+
+    const after = await env.json<VideoDetail>(`/api/videos/${video!.id}`);
+    expect(after.onMisaka).toBe(true);
+    const afterFile = after.files.find((file) => file.isPrimary)!;
+    expect(afterFile.id).toBe(beforeFile.id);
+    expect(afterFile.path).toBe(path.join(env.misakaDir!, "sub", "Misaka Clip.mp4"));
+    expect(fs.existsSync(afterFile.path)).toBe(true);
+    expect(fs.existsSync(beforeFile.path)).toBe(false);
+
+    const playback = await env.json<PlaybackInfo>(`/api/videos/${video!.id}/playback`);
+    expect(playback.fileId).toBe(beforeFile.id);
+    const stream = await env.req(playback.url);
+    expect(stream.status).toBe(200);
+    expect((await stream.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    const again = await env.req(`/api/videos/${video!.id}/move-to-misaka`, { method: "POST" });
+    expect(again.status).toBe(400);
+  });
+
+  it("moves all videos for a creator", async () => {
+    makeClip(path.join(env.mediaDir, "Creator Clip.mp4"), {
+      seconds: 2,
+      frequency: 880,
+      container: "mp4",
+    });
+    await env.scan();
+    const creator = await post("/api/creators", { name: "Misaka Creator" });
+    const list = await env.json<VideoListResult>("/api/videos");
+    const video = list.videos.find((item) => item.title.includes("Creator Clip"))!;
+    expect(video.onMisaka).toBe(false);
+    await env.json(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ creatorIds: [creator.id] }),
+    });
+
+    const job = await post(`/api/creators/${creator.id}/move-to-misaka`);
+    expect(job.type).toBe("move-misaka");
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(job.id)?.status).toBe("done");
+
+    const updated = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    expect(updated.onMisaka).toBe(true);
+    expect(updated.files.find((file) => file.isPrimary)!.path).toBe(
+      path.join(env.misakaDir!, "Creator Clip.mp4"),
+    );
+
+    const again = await env.req(`/api/creators/${creator.id}/move-to-misaka`, { method: "POST" });
+    expect(again.status).toBe(400);
+  });
+
+  it("is unavailable when XMO_MISAKA_DIR is unset", async () => {
+    const plain = createTestEnv();
+    try {
+      const status = await plain.json<{ configured: boolean; path: string | null }>(
+        "/api/misaka/status",
+      );
+      expect(status.configured).toBe(false);
+      expect(status.path).toBeNull();
+    } finally {
+      await plain.cleanup();
+    }
+  });
+});
+
+describe("misaka progress and recovery checks", () => {
+  let env: TestEnv;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  const insertInterruptedJob = (): number => {
+    const result = env.ctx.db
+      .prepare(
+        "INSERT INTO jobs(type, status, progress, message, error, created_at) VALUES ('move-misaka', 'error', 0, 'Failed', 'Interrupted by server restart', ?)",
+      )
+      .run(new Date().toISOString());
+    return Number(result.lastInsertRowid);
+  };
+
+  const scanAndVideo = async (name: string, frequency: number): Promise<VideoDetail> => {
+    makeClip(path.join(env.mediaDir, name), { seconds: 2, frequency, container: "mp4" });
+    await env.scan();
+    const list = await env.json<VideoListResult>("/api/videos");
+    const match = list.videos.find((item) => item.title.includes(path.basename(name, ".mp4")))!;
+    return env.json<VideoDetail>(`/api/videos/${match.id}`);
+  };
+
+  beforeAll(async () => {
+    env = createTestEnv("xmo-misaka-recovery-", { misaka: true });
+    await env.json("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reviewNewFiles: false }),
+    });
+    await post("/api/library/roots", { path: env.mediaDir, name: "B2 library" });
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("reports live progress, move rows and startup recovery on the overview endpoint", async () => {
+    const video = await scanAndVideo("Overview Clip.mp4", 500);
+    const job = await post(`/api/videos/${video.id}/move-to-misaka`);
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(job.id)?.status).toBe("done");
+
+    const overview = await env.json<{
+      status: { configured: boolean; path: string | null };
+      totals: { videos: number; files: number; bytes: number };
+      jobs: JobDto[];
+      moves: {
+        jobId: number;
+        fileId: number;
+        videoId: number;
+        status: string;
+        sourcePath: string;
+        destinationPath: string | null;
+        error: string | null;
+      }[];
+      recovery: { ranAt: string; reason: string; ok: boolean } | null;
+    }>("/api/misaka/overview");
+    expect(overview.status.configured).toBe(true);
+    expect(overview.totals.videos).toBe(1);
+    expect(overview.totals.files).toBe(1);
+    expect(overview.totals.bytes).toBeGreaterThan(0);
+    const moveJob = overview.jobs.find((item) => item.id === job.id);
+    expect(moveJob?.status).toBe("done");
+    const move = overview.moves.find((item) => item.jobId === job.id);
+    expect(move?.status).toBe("done");
+    expect(move?.videoId).toBe(video.id);
+    expect(move?.destinationPath).toBe(path.join(env.misakaDir!, "Overview Clip.mp4"));
+    expect(overview.recovery?.reason).toBe("startup");
+    expect(overview.recovery?.ok).toBe(true);
+  });
+
+  it("finishes a move interrupted after DB relocation when the hash still matches", async () => {
+    const video = await scanAndVideo("Relocated Clip.mp4", 600);
+    const original = video.files.find((file) => file.isPrimary)!;
+    const destination = path.join(env.misakaDir!, "Relocated Clip.mp4");
+    fs.copyFileSync(original.path, destination);
+    const jobId = insertInterruptedJob();
+    const move = createMisakaMove(env.ctx.db, {
+      jobId,
+      fileId: original.id,
+      videoId: video.id,
+      sourcePath: original.path,
+      destinationPath: destination,
+      sizeBytes: original.sizeBytes,
+    });
+    env.ctx.db
+      .prepare("UPDATE files SET path = ?, updated_at = ? WHERE id = ?")
+      .run(destination, new Date().toISOString(), original.id);
+    updateMisakaMove(env.ctx.db, move.id, { status: "relocated" });
+
+    const report = await post("/api/misaka/check");
+    expect(report.movesCompleted).toBe(1);
+    expect(report.leftoverSourcesRemoved).toBe(1);
+    expect(report.hashChecked).toBeGreaterThanOrEqual(1);
+    expect(report.ok).toBe(true);
+    expect(fs.existsSync(original.path)).toBe(false);
+    expect(fs.existsSync(destination)).toBe(true);
+
+    const updated = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    expect(updated.onMisaka).toBe(true);
+    const updatedJob = env.ctx.jobs.get(jobId)!;
+    expect(updatedJob.status).toBe("done");
+    expect(updatedJob.message).toContain("Recovered after server restart");
+  });
+
+  it("completes a verified copy when the crash happened before the DB update", async () => {
+    const video = await scanAndVideo("Copied Clip.mp4", 700);
+    const original = video.files.find((file) => file.isPrimary)!;
+    const destination = path.join(env.misakaDir!, "Copied Clip.mp4");
+    fs.copyFileSync(original.path, destination);
+    const jobId = insertInterruptedJob();
+    const move = createMisakaMove(env.ctx.db, {
+      jobId,
+      fileId: original.id,
+      videoId: video.id,
+      sourcePath: original.path,
+      destinationPath: destination,
+      sizeBytes: original.sizeBytes,
+    });
+    updateMisakaMove(env.ctx.db, move.id, { status: "copied" });
+
+    const report = await post("/api/misaka/check");
+    expect(report.movesCompleted).toBe(1);
+    expect(report.leftoverSourcesRemoved).toBe(1);
+    expect(report.ok).toBe(true);
+    expect(fs.existsSync(original.path)).toBe(false);
+    expect(fs.existsSync(destination)).toBe(true);
+
+    const updated = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    expect(updated.onMisaka).toBe(true);
+    expect(updated.files.find((file) => file.isPrimary)!.path).toBe(destination);
+    expect(env.ctx.jobs.get(jobId)?.status).toBe("done");
+  });
+
+  it("removes temp files and rolls back an invalid interrupted copy after a hash mismatch", async () => {
+    const video = await scanAndVideo("Corrupt Clip.mp4", 800);
+    const original = video.files.find((file) => file.isPrimary)!;
+    const destination = path.join(env.misakaDir!, "Corrupt Clip.mp4");
+    const bytes = fs.readFileSync(original.path);
+    fs.writeFileSync(destination, bytes); // placeholder to get the same length
+    const movedBytes = Buffer.from(fs.readFileSync(destination));
+    movedBytes[0] = movedBytes[0]! ^ 0xff;
+    fs.writeFileSync(destination, movedBytes);
+    const jobId = insertInterruptedJob();
+    const move = createMisakaMove(env.ctx.db, {
+      jobId,
+      fileId: original.id,
+      videoId: video.id,
+      sourcePath: original.path,
+      destinationPath: destination,
+      sizeBytes: original.sizeBytes,
+    });
+    updateMisakaMove(env.ctx.db, move.id, { status: "copied" });
+    const tempFile = path.join(env.misakaDir!, ".xmo-misaka-999-test.part");
+    fs.writeFileSync(tempFile, "partial");
+
+    const report = await post("/api/misaka/check");
+    expect(report.tempFilesRemoved).toBe(1);
+    expect(report.strayCopiesRemoved).toBe(1);
+    expect(report.hashFailures).toBeGreaterThanOrEqual(1);
+    expect(report.ok).toBe(false);
+    expect(report.issues.some((item: string) => item.includes("quick hash mismatch"))).toBe(true);
+    expect(fs.existsSync(tempFile)).toBe(false);
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.existsSync(original.path)).toBe(true);
+    expect(env.ctx.jobs.get(jobId)?.status).toBe("error");
+
+    const updated = await env.json<VideoDetail>(`/api/videos/${video.id}`);
+    expect(updated.onMisaka).toBe(false);
+    expect(updated.files.find((file) => file.isPrimary)!.path).toBe(original.path);
+  });
+
+  it("flags a hash mismatch on a file already living on Misaka", async () => {
+    const list = await env.json<VideoListResult>("/api/videos");
+    const overview = await env.json<{
+      moves: { videoId: number; destinationPath: string | null; status: string }[];
+    }>("/api/misaka/overview");
+    const moved = overview.moves.find((item) => item.status === "done" && item.destinationPath);
+    expect(moved).toBeTruthy();
+    const target = moved!.destinationPath!;
+    const bytes = Buffer.from(fs.readFileSync(target));
+    bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0xff;
+    fs.writeFileSync(target, bytes);
+
+    const report = await post("/api/misaka/check");
+    expect(report.ok).toBe(false);
+    expect(report.hashFailures).toBeGreaterThanOrEqual(1);
+    expect(report.issues.some((item: string) => item.includes("failed verification"))).toBe(true);
+    expect(list.videos.length).toBeGreaterThan(0);
   });
 });

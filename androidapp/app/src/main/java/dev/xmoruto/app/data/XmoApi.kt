@@ -112,6 +112,13 @@ class XmoApi(
     suspend fun updateVideo(id: Long, patch: VideoPatch): VideoDetail =
         send("PATCH", "/api/videos/$id", patch.toJson().toString())
 
+    suspend fun misakaStatus(): MisakaStatusDto = get("/api/misaka/status")
+    suspend fun moveVideoToMisaka(id: Long): JobDto =
+        send("POST", "/api/videos/$id/move-to-misaka", "{}")
+    suspend fun moveCreatorToMisaka(id: Long): JobDto =
+        send("POST", "/api/creators/$id/move-to-misaka", "{}")
+    suspend fun job(id: Long): JobDto = get("/api/jobs/$id")
+
     suspend fun trashVideo(id: Long): OkResponse = send("DELETE", "/api/videos/$id")
     suspend fun trash(): List<TrashItemDto> = get("/api/trash")
     suspend fun restoreTrashVideo(id: Long): OkResponse = send("POST", "/api/trash/$id/restore", "{}")

@@ -12,6 +12,9 @@ import {
   type LibraryRootDto,
   type LibraryRootFolderDto,
   type MarkerDto,
+  type MisakaOverviewDto,
+  type MisakaRecoveryReportDto,
+  type MisakaStatusDto,
   type PendingFileDto,
   type PlaybackInfo,
   type SavedFilterDto,
@@ -154,6 +157,13 @@ export const api = {
   reparse: (id: number) => request<VideoDetail>(`/api/videos/${id}/reparse`, { method: "POST" }),
   similar: (id: number) => request<{ items: VideoSummary[] }>(`/api/videos/${id}/similar`),
   playback: (id: number) => request<PlaybackInfo>(`/api/videos/${id}/playback`),
+  misakaStatus: () => request<MisakaStatusDto>("/api/misaka/status"),
+  misakaOverview: () => request<MisakaOverviewDto>("/api/misaka/overview"),
+  runMisakaCheck: () => request<MisakaRecoveryReportDto>("/api/misaka/check", { method: "POST" }),
+  moveVideoToMisaka: (id: number) =>
+    request<JobDto>(`/api/videos/${id}/move-to-misaka`, { method: "POST" }),
+  moveCreatorToMisaka: (id: number) =>
+    request<JobDto>(`/api/creators/${id}/move-to-misaka`, { method: "POST" }),
 
   createMarker: (
     videoId: number,
