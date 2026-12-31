@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +97,7 @@ fun LibraryScreen(
     onRefresh: () -> Unit,
     onClearFilters: () -> Unit,
     onSetSort: (SortField) -> Unit,
+    onShuffle: () -> Unit,
     onSetOrder: (SortOrder) -> Unit,
     onSetRoot: (Long?) -> Unit,
     onSetWatch: (WatchFilter) -> Unit,
@@ -139,6 +141,19 @@ fun LibraryScreen(
                         selected = activeCount > 0,
                         onClick = { showFilters = true },
                         leading = Icons.Rounded.Tune,
+                    )
+                }
+                item {
+                    XmoChip(
+                        label = if (filter.sort == SortField.RANDOM && state.loading && state.videos.isNotEmpty()) {
+                            "Shuffling…"
+                        } else {
+                            "Shuffle"
+                        },
+                        selected = filter.sort == SortField.RANDOM,
+                        onClick = onShuffle,
+                        enabled = !state.loading,
+                        leading = Icons.Rounded.Shuffle,
                     )
                 }
                 item {

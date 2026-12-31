@@ -1,6 +1,6 @@
 {
   "name": "xmo-ruto",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Self-hosted video library with browser playback, scrub previews, tags and saved filters.",

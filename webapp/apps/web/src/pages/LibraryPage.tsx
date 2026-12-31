@@ -21,6 +21,7 @@ import {
   Search,
   SearchX,
   Settings2,
+  Shuffle,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -151,6 +152,17 @@ export function LibraryPage() {
     setShowFilters(false);
   };
 
+  const shuffleLibrary = () => {
+    const current = filterRef.current;
+    const next = { ...current, sort: "random" as SortField, offset: 0 };
+    if (current.sort === "random") {
+      setSelectedIds(new Set());
+      void qc.resetQueries({ queryKey: ["videos", filterKey(next)] });
+    } else {
+      setFilter(next);
+    }
+  };
+
   const scanJob = activeJobs.find((job) => job.type === "scan") ?? null;
   const scanning = scanJob !== null;
 
@@ -213,6 +225,25 @@ export function LibraryPage() {
               </option>
             ))}
           </Select>
+
+          <Button
+            variant={filter.sort === "random" ? "primary" : "secondary"}
+            onClick={shuffleLibrary}
+            title={
+              filter.sort === "random"
+                ? "Reshuffle in random order"
+                : "Shuffle the library in random order"
+            }
+            aria-pressed={filter.sort === "random"}
+          >
+            <Shuffle
+              className={cn(
+                "h-4 w-4",
+                filter.sort === "random" && videosQuery.isFetching && "animate-spin",
+              )}
+            />
+            Shuffle
+          </Button>
 
           <Button
             variant="secondary"

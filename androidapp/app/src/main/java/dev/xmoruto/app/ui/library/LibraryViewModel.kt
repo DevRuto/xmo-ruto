@@ -95,6 +95,14 @@ class LibraryViewModel(
     }
 
     fun setSort(sort: SortField) = updateFilter { it.copy(sort = sort) }
+    fun shuffle() {
+        val current = _state.value.filter
+        if (current.sort == SortField.RANDOM) {
+            reload(current)
+        } else {
+            updateFilter { it.copy(sort = SortField.RANDOM) }
+        }
+    }
     fun setOrder(order: SortOrder) = updateFilter { it.copy(order = order) }
     fun setRoot(rootId: Long?) = updateFilter { it.copy(rootId = rootId) }
     fun setWatch(watch: WatchFilter) = updateFilter { it.withWatch(watch) }

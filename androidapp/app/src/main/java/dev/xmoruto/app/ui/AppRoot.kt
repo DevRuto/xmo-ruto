@@ -185,6 +185,7 @@ fun AppRoot(
                     onRefresh = viewModel::refresh,
                     onClearFilters = viewModel::clearFilters,
                     onSetSort = viewModel::setSort,
+                    onShuffle = viewModel::shuffle,
                     onSetOrder = viewModel::setOrder,
                     onSetRoot = viewModel::setRoot,
                     onSetWatch = viewModel::setWatch,
