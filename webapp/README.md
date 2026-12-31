@@ -26,7 +26,7 @@ npm start
 # open http://127.0.0.1:8420
 ```
 
-1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\apps\xmo-ruto\videos`) and press **Scan all**.
+1. Open **Settings → Library folders**, add the absolute path of a folder containing videos (for the bundled samples: `E:\Projects\xmo-ruto\webapp\videos`) and press **Scan all**.
 2. The start page (`http://127.0.0.1:8420/`, "Your deck.") shows the On deck hero plus Up next, Random, Fresh from the scanner, Starred and Shelves sections. Use **Library** (`/library`) for the full filterable grid: click a card to play, edit metadata on the video page, or use **Select** / the card's circular pick + the bulk bar to tag several videos at once.
 
 ### Development

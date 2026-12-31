@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Scope: this file covers the **xmo-ruto** app in `apps/xmo-ruto/`; run all app commands from this folder. Workspace-level structure (multiple apps under `apps/`) is described in the repo-root `AGENTS.md`.
+Scope: this file covers the **xmo-ruto** web app in `webapp/`; run all app commands from this folder. Workspace-level structure (sibling apps at the repo root) is described in the repo-root `AGENTS.md`.
 
 xmo-ruto is a self-hosted video library ("remake of Stash"): it scans folders of videos, extracts metadata, generates thumbnails and scrub-preview sprite sheets, and serves a dark-first web UI with browser playback, tags, creators, collections, markers, filters and saved filters.
 
@@ -31,7 +31,7 @@ xmo-ruto is a self-hosted video library ("remake of Stash"): it scans folders of
 
 ## Commands
 
-Run from the app root (`apps/xmo-ruto`; Windows PowerShell; use `npm` — pnpm is not installed):
+Run from the project root (`webapp`; Windows PowerShell; use `npm` — pnpm is not installed):
 
 - `npm install` — install all workspaces.
 - `npm run dev` — API (`tsx watch`, port 8420) + Vite dev server (port 5173, proxies `/api` including SSE). Open http://127.0.0.1:5173.

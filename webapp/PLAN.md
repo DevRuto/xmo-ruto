@@ -1,6 +1,6 @@
 # xmo-ruto — Stash Remake Plan
 
-Greenfield self-hosted media library ("remake of Stash") built in `E:\Projects\xmo-ruto\apps\xmo-ruto`.
+Greenfield self-hosted media library ("remake of Stash") built in `E:\Projects\xmo-ruto\webapp`.
 `E:\Projects\stash` is treated as a product/UX reference (and source of good ideas), not as code to port.
 
 ### Confirmed direction (from feedback)
