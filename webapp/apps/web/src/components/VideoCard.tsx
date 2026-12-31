@@ -89,8 +89,10 @@ export function VideoCard({
             className="piece-sprite"
             style={{
               backgroundImage: `url(${spriteSheetUrl(video.id, frame.sheet, video.spriteKey)})`,
-              backgroundSize: `${frame.bgWidth}px ${frame.bgHeight}px`,
-              backgroundPosition: `-${frame.left}px -${frame.top}px`,
+              backgroundSize: `${meta.cols * 100}% ${meta.rows * 100}%`,
+              backgroundPosition: `${
+                meta.cols > 1 ? (frame.col / (meta.cols - 1)) * 100 : 0
+              }% ${meta.rows > 1 ? (frame.row / (meta.rows - 1)) * 100 : 0}%`,
             }}
           />
         )}
