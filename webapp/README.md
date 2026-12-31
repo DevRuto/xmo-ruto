@@ -80,6 +80,7 @@ Edit `docker-compose.yml` to mount your real media folders read-only, for exampl
 | `XMO_WEB_DIR` | `<repo>/apps/web/dist` | Built UI served by the API server |
 | `XMO_FFMPEG_PATH` / `XMO_FFPROBE_PATH` | `ffmpeg` / `ffprobe` | Binaries to use |
 | `XMO_AUTH_USER` / `XMO_AUTH_PASSWORD` | `admin` / `ruto` | Bootstrap owner account used only when the database has no users yet. Change the password in Settings → Account after first start. |
+| `XMO_JOB_CONCURRENCY` | `2` | Maximum number of background jobs running at once (different job types only; same-type jobs queue behind each other) |
 | `XMO_DEBUG` | unset | Verbose server logs |
 
 Library folders are added in the UI and stored in the database. Media files are never moved, renamed or written to. Exclude paths with a `.xmoignore` file at a library folder root (glob patterns, one per line) or with **Settings → Extra ignore patterns** (applies globally to scanning and the folder watcher). Files and folders that look like in-progress captures or downloads (`*.part`, `*.tmp*`, `*.partial*`, `*.crdownload`, `*.filepart`, `*.aria2`, `*.!qB`, `*.bc!`, `*.xltd`, …) are always ignored so partial files are never indexed; a file is picked up once it is renamed to its final name.

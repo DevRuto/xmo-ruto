@@ -10,6 +10,7 @@ export interface AppConfig {
   ffprobePath: string;
   webDir: string;
   initialUser: { username: string; password: string } | null;
+  jobConcurrency: number;
 }
 
 export interface MediaEnv {
@@ -44,6 +45,7 @@ export function loadConfig(
   const projectRoot = findProjectRoot(cwd);
   const dataDir = path.resolve(cwd, env.XMO_DATA_DIR || path.join(projectRoot, "data"));
   const rawPort = Number(env.XMO_PORT || DEFAULT_PORT);
+  const rawConcurrency = Number(env.XMO_JOB_CONCURRENCY || 2);
   const authUser = (env.XMO_AUTH_USER ?? "").trim().slice(0, 64) || "admin";
   const authPassword = (env.XMO_AUTH_PASSWORD ?? "").slice(0, 200) || "ruto";
   return {
@@ -54,6 +56,10 @@ export function loadConfig(
     ffprobePath: env.XMO_FFPROBE_PATH || "ffprobe",
     webDir: path.resolve(cwd, env.XMO_WEB_DIR || path.join(projectRoot, "apps", "web", "dist")),
     initialUser: { username: authUser, password: authPassword },
+    jobConcurrency:
+      Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+        ? Math.min(16, Math.floor(rawConcurrency))
+        : 2,
   };
 }
 

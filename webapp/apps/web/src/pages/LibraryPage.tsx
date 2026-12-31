@@ -40,7 +40,7 @@ export function LibraryPage() {
   const filter = useMemo(() => decodeVideoFilter(search), [search]);
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { activeJob } = useEventsState();
+  const { activeJobs } = useEventsState();
 
   const [showFilters, setShowFilters] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -151,7 +151,8 @@ export function LibraryPage() {
     setShowFilters(false);
   };
 
-  const scanning = activeJob?.type === "scan";
+  const scanJob = activeJobs.find((job) => job.type === "scan") ?? null;
+  const scanning = scanJob !== null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -284,11 +285,11 @@ export function LibraryPage() {
           </Button>
         </div>
 
-        {scanning && activeJob && (
+        {scanning && scanJob && (
           <div className="flex items-center gap-2 text-xs text-indigo-300">
             <Spinner className="h-3.5 w-3.5" />
             <span>
-              {activeJob.message || "Scanning…"} ({Math.round(activeJob.progress * 100)}%)
+              {scanJob.message || "Scanning…"} ({Math.round(scanJob.progress * 100)}%)
             </span>
           </div>
         )}

@@ -41,7 +41,7 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
 
   const env = mediaEnv(config);
   const bus = new EventBus();
-  const jobs = new JobQueue(db, bus, log);
+  const jobs = new JobQueue(db, bus, log, { concurrency: config.jobConcurrency });
   registerJobHandlers({ db, config, env, log, jobs, bus });
   markInterruptedJobs(db);
   const ingestIds = listVideoIdsNeedingIngest(db);

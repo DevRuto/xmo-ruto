@@ -131,7 +131,7 @@ function filterWith(partial: Partial<VideoFilter>): VideoFilter {
 
 export function HomePage() {
   const { data: stats } = useStats();
-  const { activeJob } = useEventsState();
+  const { activeJobs } = useEventsState();
   const { blur, toggleBlur } = usePrefs();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [scanError, setScanError] = useState<string | null>(null);
@@ -180,7 +180,8 @@ export function HomePage() {
     }
   };
 
-  const scanning = activeJob?.type === "scan";
+  const scanJob = activeJobs.find((job) => job.type === "scan") ?? null;
+  const scanning = scanJob !== null;
   const noVideos = stats ? stats.videos === 0 : false;
 
   const hero: VideoSummary | undefined = continueVideos[0];
@@ -350,11 +351,11 @@ export function HomePage() {
         </header>
 
         {scanError && <div className="mt-3 text-xs text-red-400">{scanError}</div>}
-        {scanning && activeJob && (
+        {scanning && scanJob && (
           <div className="mt-3 flex items-center gap-2 font-mono text-[11px] text-indigo-300">
             <Spinner className="h-3.5 w-3.5" />
             <span>
-              {activeJob.message || "Scanning…"} ({Math.round(activeJob.progress * 100)}%)
+              {scanJob.message || "Scanning…"} ({Math.round(scanJob.progress * 100)}%)
             </span>
           </div>
         )}

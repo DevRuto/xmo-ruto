@@ -34,6 +34,7 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
       ffmpeg,
       ffprobe,
       activeJob: ctx.jobs.activeJob(),
+      activeJobs: ctx.jobs.activeJobs(),
     };
     return c.json(health);
   });

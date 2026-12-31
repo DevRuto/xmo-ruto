@@ -4,12 +4,14 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 
 interface EventsState {
   activeJob: JobDto | null;
+  activeJobs: JobDto[];
   connected: boolean;
   lastLibraryEvent: number;
 }
 
 const EventsContext = createContext<EventsState>({
   activeJob: null,
+  activeJobs: [],
   connected: false,
   lastLibraryEvent: 0,
 });
@@ -34,7 +36,7 @@ const LIBRARY_KEYS = [
 
 export function EventsProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const [activeJob, setActiveJob] = useState<JobDto | null>(null);
+  const [activeJobs, setActiveJobs] = useState<JobDto[]>([]);
   const [connected, setConnected] = useState(false);
   const [lastLibraryEvent, setLastLibraryEvent] = useState(0);
 
@@ -52,7 +54,12 @@ export function EventsProvider({ children }: { children: ReactNode }) {
         .then((res) => (res.ok ? res.json() : null))
         .then((health) => {
           if (health && typeof health === "object") {
-            setActiveJob(health.activeJob ?? null);
+            const jobs = Array.isArray(health.activeJobs)
+              ? health.activeJobs
+              : health.activeJob
+                ? [health.activeJob]
+                : [];
+            setActiveJobs(jobs);
           }
         })
         .catch(() => {});
@@ -80,9 +87,13 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       if ((event.type === "job" || event.type === "job.done") && event.job) {
         const job = event.job;
         if (job.status === "running" || job.status === "queued") {
-          setActiveJob(job);
+          setActiveJobs((prev) => {
+            const next = prev.filter((item) => item.id !== job.id);
+            next.push(job);
+            return next.sort((a, b) => a.id - b.id);
+          });
         } else {
-          setActiveJob((prev) => (prev && prev.id === job.id ? null : prev));
+          setActiveJobs((prev) => prev.filter((item) => item.id !== job.id));
         }
         void qc.invalidateQueries({ queryKey: ["jobs"] });
         if (event.type === "job.done") {
@@ -100,7 +111,9 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   return (
-    <EventsContext.Provider value={{ activeJob, connected, lastLibraryEvent }}>
+    <EventsContext.Provider
+      value={{ activeJob: activeJobs[0] ?? null, activeJobs, connected, lastLibraryEvent }}
+    >
       {children}
     </EventsContext.Provider>
   );

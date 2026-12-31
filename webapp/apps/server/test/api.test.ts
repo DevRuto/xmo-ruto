@@ -67,6 +67,7 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
     expect(health.dbVersion).toBe(5);
+    expect(health.activeJobs).toEqual([]);
   });
 
   it("adds a library root and scans the two clips", async () => {
@@ -813,5 +814,50 @@ describe("filename mapping auto-import", () => {
       }),
     });
     expect(res.status).toBe(400);
+  });
+
+  it("runs different job types concurrently and serializes same-type jobs", async () => {
+    const started: number[] = [];
+    const gates = new Map<number, () => void>();
+    const handler = async (ctx: { job: JobDto }) => {
+      started.push(ctx.job.id);
+      await new Promise<void>((resolve) => {
+        gates.set(ctx.job.id, resolve);
+      });
+    };
+    env.ctx.jobs.register("test-alpha", handler);
+    env.ctx.jobs.register("test-beta", handler);
+
+    const alpha1 = env.ctx.jobs.enqueue("test-alpha");
+    const alpha2 = env.ctx.jobs.enqueue("test-alpha");
+    const beta1 = env.ctx.jobs.enqueue("test-beta");
+    const waitFor = async (check: () => boolean) => {
+      for (let i = 0; i < 200 && !check(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      expect(check()).toBe(true);
+    };
+
+    await waitFor(() => gates.has(alpha1.id) && gates.has(beta1.id));
+    expect(
+      env.ctx.jobs
+        .activeJobs()
+        .map((job) => job.id)
+        .sort(),
+    ).toEqual([alpha1.id, beta1.id].sort());
+    expect(env.ctx.jobs.get(alpha2.id)?.status).toBe("queued");
+    expect(started).not.toContain(alpha2.id);
+
+    gates.get(alpha1.id)!();
+    await waitFor(() => gates.has(alpha2.id));
+    expect(env.ctx.jobs.get(alpha2.id)?.status).toBe("running");
+
+    gates.get(beta1.id)!();
+    gates.get(alpha2.id)!();
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(alpha1.id)?.status).toBe("done");
+    expect(env.ctx.jobs.get(alpha2.id)?.status).toBe("done");
+    expect(env.ctx.jobs.get(beta1.id)?.status).toBe("done");
+    expect(env.ctx.jobs.activeJobs()).toHaveLength(0);
   });
 });

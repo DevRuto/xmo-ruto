@@ -209,6 +209,7 @@ export interface HealthDto {
   ffmpeg: { available: boolean; version: string | null };
   ffprobe: { available: boolean; version: string | null };
   activeJob: JobDto | null;
+  activeJobs: JobDto[];
 }
 
 export interface UserDto {

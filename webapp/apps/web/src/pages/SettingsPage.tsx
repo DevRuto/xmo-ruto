@@ -66,7 +66,7 @@ function StatusDot({ ok }: { ok: boolean }) {
 
 export function SettingsPage() {
   const qc = useQueryClient();
-  const { activeJob } = useEventsState();
+  const { activeJobs } = useEventsState();
   const { data: health } = useHealth();
   const { data: roots = [] } = useRoots();
   const { data: settings } = useSettings();
@@ -311,23 +311,21 @@ export function SettingsPage() {
           </div>
         )}
 
-        {activeJob && (
-          <div className="card space-y-2 p-4">
+        {activeJobs.map((job) => (
+          <div key={job.id} className="card space-y-2 p-4">
             <div className="flex items-center gap-2 text-sm">
               <Spinner className="h-4 w-4 text-indigo-300" />
-              <span className="font-medium text-zinc-100">
-                {JOB_LABELS[activeJob.type] ?? activeJob.type}
-              </span>
-              <span className="text-xs text-zinc-500">{Math.round(activeJob.progress * 100)}%</span>
+              <span className="font-medium text-zinc-100">{JOB_LABELS[job.type] ?? job.type}</span>
+              <span className="text-xs text-zinc-500">{Math.round(job.progress * 100)}%</span>
               <span className="flex-1" />
-              <Button variant="ghost" size="sm" onClick={() => void cancelJob(activeJob)}>
+              <Button variant="ghost" size="sm" onClick={() => void cancelJob(job)}>
                 Cancel
               </Button>
             </div>
-            <ProgressBar value={activeJob.progress} />
-            <div className="text-xs text-zinc-400">{activeJob.message}</div>
+            <ProgressBar value={job.progress} />
+            <div className="text-xs text-zinc-400">{job.message}</div>
           </div>
-        )}
+        ))}
 
         {/* Server status */}
         <section className="card p-4">
