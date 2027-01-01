@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +77,9 @@ import dev.xmoruto.app.data.VideoSummary
 import dev.xmoruto.app.data.WatchFilter
 import dev.xmoruto.app.ui.components.EmptyState
 import dev.xmoruto.app.ui.components.ErrorBanner
+import dev.xmoruto.app.ui.components.GridScrollbar
 import dev.xmoruto.app.ui.components.Kicker
+import dev.xmoruto.app.ui.components.ListScrollbar
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
 import dev.xmoruto.app.ui.components.PrimaryButton
@@ -124,6 +129,7 @@ fun LibraryScreen(
     val defaultCollapsed = remember(state.folders) { defaultCollapsedFolders(state.folders) }
     val effectiveCollapsed = collapsedFolders ?: defaultCollapsed
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val gridState = rememberLazyGridState()
     val filter = state.filter
     val activeCount = filter.activeFilterCount()
 
@@ -303,6 +309,7 @@ fun LibraryScreen(
                 )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 164.dp),
+                    state = gridState,
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 28.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -339,6 +346,15 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
+            if (!folderPane) {
+                GridScrollbar(
+                    state = gridState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 10.dp).padding(end = 2.dp),
+                )
             }
         }
     }
@@ -459,14 +475,25 @@ private fun FolderPane(
         )
         else -> {
             val rows = remember(state.folders, collapsed) { flattenFolderRows(state.folders, collapsed) }
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                lazyItems(rows, key = { it.key }) { row ->
-                    FolderRow(row = row, onToggle = onToggle, onSelect = onSelect)
+            val listState = rememberLazyListState()
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    lazyItems(rows, key = { it.key }) { row ->
+                        FolderRow(row = row, onToggle = onToggle, onSelect = onSelect)
+                    }
                 }
+                ListScrollbar(
+                    state = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp).padding(end = 2.dp),
+                )
             }
         }
     }

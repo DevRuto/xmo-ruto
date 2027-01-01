@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,6 +65,7 @@ import dev.xmoruto.app.data.CreatorDto
 import dev.xmoruto.app.data.creatorImageUrl
 import dev.xmoruto.app.ui.components.EmptyState
 import dev.xmoruto.app.ui.components.ErrorBanner
+import dev.xmoruto.app.ui.components.GridScrollbar
 import dev.xmoruto.app.ui.components.LoadingPane
 import dev.xmoruto.app.ui.components.MonoLabel
 import dev.xmoruto.app.ui.components.ScreenHeader
@@ -169,13 +172,16 @@ fun CreatorsScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefresh() }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 148.dp),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxSize().background(Surface0),
-    ) {
+    val gridState = rememberLazyGridState()
+    Box(modifier = Modifier.fillMaxSize().background(Surface0)) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 148.dp),
+            state = gridState,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
             ScreenHeader(
                 kicker = "XMO-RUTO / CREATORS",
@@ -324,6 +330,14 @@ fun CreatorsScreen(
                 )
             }
         }
+    }
+        GridScrollbar(
+            state = gridState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(vertical = 10.dp).padding(end = 2.dp),
+        )
     }
 }
 
