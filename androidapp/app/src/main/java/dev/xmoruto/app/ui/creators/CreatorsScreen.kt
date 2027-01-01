@@ -151,13 +151,15 @@ fun CreatorsScreen(
     var ascending by rememberSaveable { mutableStateOf(false) }
     var ratingFilter by rememberSaveable { mutableStateOf(CreatorRatingFilter.ANY) }
     var misakaFilter by rememberSaveable { mutableStateOf(CreatorMisakaFilter.ANY) }
-    val filtered = remember(state.creators, query, ratingFilter, misakaFilter, sort, ascending) {
+    var showJav by rememberSaveable { mutableStateOf(true) }
+    val filtered = remember(state.creators, query, ratingFilter, misakaFilter, showJav, sort, ascending) {
         val needle = query.trim().lowercase()
         state.creators
             .filter { creator ->
                 (needle.isEmpty() || creator.name.lowercase().contains(needle)) &&
                     ratingFilter.matches(creator.rating) &&
-                    misakaFilter.matches(creator)
+                    misakaFilter.matches(creator) &&
+                    (showJav || (creator.javVideoCount ?: 0) == 0)
             }
             .sortedWith { a, b ->
                 val result = compareCreators(a, b, sort)
@@ -244,6 +246,17 @@ fun CreatorsScreen(
                         )
                     }
                 }
+                SectionLabel("Category")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    XmoChip(
+                        label = "JAV",
+                        selected = showJav,
+                        onClick = { showJav = !showJav },
+                    )
+                }
             }
         }
         item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
@@ -291,12 +304,13 @@ fun CreatorsScreen(
                 EmptyState(
                     icon = Icons.Rounded.People,
                     title = if (query.isNotBlank()) "No creators match “${query.trim()}”" else "No creators match these filters",
-                    description = "Try a different name, rating or Misaka filter, or clear the search.",
+                    description = "Try a different name, rating, Misaka or JAV filter, or clear the search.",
                     actionLabel = "Clear filters",
                     onAction = {
                         query = ""
                         ratingFilter = CreatorRatingFilter.ANY
                         misakaFilter = CreatorMisakaFilter.ANY
+                        showJav = true
                     },
                 )
             }

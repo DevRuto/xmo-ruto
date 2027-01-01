@@ -100,6 +100,7 @@ export function CreatorsPage() {
   const [sort, setSort] = useState<CreatorSort>("count");
   const [order, setOrder] = useState<"asc" | "desc">(DEFAULT_ORDER.count);
   const [ratingFilter, setRatingFilter] = useState<RatingFilter>("any");
+  const [showJav, setShowJav] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<CreatorDto | null>(null);
   const [deleting, setDeleting] = useState<CreatorDto | null>(null);
@@ -119,11 +120,12 @@ export function CreatorsPage() {
     const list = creators.filter(
       (creator) =>
         (!q || creator.name.toLowerCase().includes(q)) &&
-        matchesRating(creator.rating, ratingFilter),
+        matchesRating(creator.rating, ratingFilter) &&
+        (showJav || (creator.javVideoCount ?? 0) === 0),
     );
     const dir = order === "asc" ? 1 : -1;
     return [...list].sort((a, b) => compareCreators(a, b, sort) * dir);
-  }, [creators, query, ratingFilter, sort, order]);
+  }, [creators, query, ratingFilter, showJav, sort, order]);
 
   useEffect(() => {
     return () => {
@@ -388,6 +390,14 @@ export function CreatorsPage() {
               </option>
             ))}
           </Select>
+          <Button
+            variant={showJav ? "primary" : "secondary"}
+            onClick={() => setShowJav((value) => !value)}
+            aria-pressed={showJav}
+            title={showJav ? "Hide JAV creators" : "Show JAV creators"}
+          >
+            JAV
+          </Button>
           <Select
             value={sort}
             onChange={(event) => {
@@ -441,7 +451,7 @@ export function CreatorsPage() {
           <div className="py-16 text-center text-sm text-zinc-500">
             {query.trim()
               ? `No creators match “${query}”.`
-              : "No creators match the current rating filter."}
+              : "No creators match the current filters."}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">

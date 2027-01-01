@@ -1,7 +1,14 @@
 import path from "node:path";
-import type { LibraryRootDto, ShowDetailDto, ShowDto, VideoListResult } from "@xmo/shared";
+import type {
+  CreatorDto,
+  LibraryRootDto,
+  ShowDetailDto,
+  ShowDto,
+  VideoListResult,
+} from "@xmo/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { normalizeHentaiShowTitles } from "../src/db/shows";
+import { removeHentaiCreators } from "../src/db/taxonomy";
 import { createTestEnv, makeClip, type TestEnv } from "./helpers";
 
 describe("Hentai shows API", () => {
@@ -17,6 +24,9 @@ describe("Hentai shows API", () => {
     });
     makeClip(path.join(env.mediaDir, "Hentai", "Resort Boin - 1 [1080p].mkv"));
     makeClip(path.join(env.mediaDir, "Primary", "Other - 01.mkv"));
+    makeClip(path.join(env.mediaDir, "JAV", "Hana Test - First [ABC-123].mkv"), {
+      container: "mp4",
+    });
     await env.json("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -74,5 +84,33 @@ describe("Hentai shows API", () => {
     };
     expect(row.title).toBe("Oni Chichi - 01");
     expect(normalizeHentaiShowTitles(env.ctx.db)).toBe(0);
+  });
+
+  it("counts JAV videos per creator", async () => {
+    const creators = await env.json<CreatorDto[]>("/api/creators");
+    const hana = creators.find((creator) => creator.name === "Hana Test");
+    expect(hana?.videoCount).toBe(1);
+    expect(hana?.javVideoCount).toBe(1);
+    const other = creators.find((creator) => creator.name === "Other");
+    expect(other?.videoCount).toBe(1);
+    expect(other?.javVideoCount).toBe(0);
+  });
+
+  it("removes creators linked only to Hentai videos", async () => {
+    const shows = await env.json<ShowDto[]>("/api/shows");
+    const oni = shows.find((show) => show.name === "Oni Chichi")!;
+    const detail = await env.json<ShowDetailDto>(`/api/shows/${oni.id}`);
+    const videoId = detail.videos[0]!.id;
+    const bogus = await env.post<CreatorDto>("/api/creators", { name: "Oni Chichi" });
+    await env.json(`/api/videos/${videoId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ creatorIds: [bogus.id] }),
+    });
+    expect(removeHentaiCreators(env.ctx.db)).toBe(1);
+    const creators = await env.json<CreatorDto[]>("/api/creators");
+    expect(creators.some((creator) => creator.id === bogus.id)).toBe(false);
+    const after = await env.json<ShowDetailDto>(`/api/shows/${oni.id}`);
+    expect(after.videos[0]!.creators).toEqual([]);
   });
 });

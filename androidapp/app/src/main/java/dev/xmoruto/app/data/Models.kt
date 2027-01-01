@@ -38,6 +38,7 @@ data class CreatorDto(
     val rating: Int = 0,
     val videoCount: Int? = null,
     val misakaVideoCount: Int? = null,
+    val javVideoCount: Int? = null,
 )
 
 @Serializable

@@ -1,9 +1,11 @@
-import type {
-  CollectionDetail,
-  CollectionDto,
-  CreatorDto,
-  SavedFilterDto,
-  TagDto,
+import {
+  type CollectionDetail,
+  type CollectionDto,
+  type CreatorDto,
+  isHentaiPath,
+  isJavPath,
+  type SavedFilterDto,
+  type TagDto,
 } from "@xmo/shared";
 import { isPathInside } from "../paths";
 import { type Db, nowIso, transaction } from "./database";
@@ -93,12 +95,14 @@ export function deleteTag(db: Db, id: number): boolean {
 // Creators
 // ---------------------------------------------------------------------------
 
-function misakaVideoCounts(db: Db, creatorId?: number): Map<number, number> {
+function creatorPathCounts(
+  db: Db,
+  creatorId?: number,
+): Map<number, { misaka: number; jav: number }> {
   const misakaRoot = db
     .prepare("SELECT path FROM library_roots WHERE kind = 'misaka' ORDER BY id LIMIT 1")
     .get() as { path: string } | undefined;
-  const counts = new Map<number, number>();
-  if (!misakaRoot?.path) return counts;
+  const counts = new Map<number, { misaka: number; jav: number }>();
   const sql = `SELECT vc.creator_id AS creator_id, f.path AS path
     FROM video_creators vc
     JOIN videos v ON v.id = vc.video_id
@@ -113,11 +117,49 @@ function misakaVideoCounts(db: Db, creatorId?: number): Map<number, number> {
       : db.prepare(sql).all()
   ) as { creator_id: number; path: string }[];
   for (const row of rows) {
-    if (!row.path || !isPathInside(misakaRoot.path, row.path)) continue;
     const id = Number(row.creator_id);
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+    const entry = counts.get(id) ?? { misaka: 0, jav: 0 };
+    if (row.path && misakaRoot?.path && isPathInside(misakaRoot.path, row.path)) entry.misaka++;
+    if (row.path && isJavPath(row.path)) entry.jav++;
+    counts.set(id, entry);
   }
   return counts;
+}
+
+export function removeHentaiCreators(db: Db): number {
+  const rows = db
+    .prepare(
+      `SELECT f.video_id AS video_id, f.path AS path
+       FROM files f
+       WHERE f.status = 'present'
+         AND f.id = (
+           SELECT f2.id FROM files f2
+           WHERE f2.video_id = f.video_id AND f2.status = 'present'
+           ORDER BY f2.is_primary DESC, f2.id ASC LIMIT 1
+         )`,
+    )
+    .all() as { video_id: number; path: string }[];
+  const hentaiVideoIds = rows
+    .filter((row) => row.path && isHentaiPath(row.path))
+    .map((row) => Number(row.video_id));
+  if (!hentaiVideoIds.length) return 0;
+  let removed = 0;
+  transaction(db, () => {
+    const linkRows = db.prepare("SELECT creator_id FROM video_creators WHERE video_id = ?");
+    const deleteLinks = db.prepare("DELETE FROM video_creators WHERE video_id = ?");
+    const deleteOrphan = db.prepare(
+      "DELETE FROM creators WHERE id = ? AND NOT EXISTS (SELECT 1 FROM video_creators WHERE creator_id = creators.id)",
+    );
+    const affected = new Set<number>();
+    for (const videoId of hentaiVideoIds) {
+      for (const row of linkRows.all(videoId) as { creator_id: number }[]) {
+        affected.add(Number(row.creator_id));
+      }
+      removed += Number(deleteLinks.run(videoId).changes);
+    }
+    for (const creatorId of affected) deleteOrphan.run(creatorId);
+  });
+  return removed;
 }
 
 export function listCreators(db: Db, q?: string): CreatorDto[] {
@@ -132,10 +174,15 @@ export function listCreators(db: Db, q?: string): CreatorDto[] {
     : (db
         .prepare(`${base} GROUP BY c.id ORDER BY video_count DESC, c.name COLLATE NOCASE`)
         .all() as any[]);
-  const counts = misakaVideoCounts(db);
-  return rows.map((row) =>
-    toCreatorDto({ ...row, misaka_video_count: counts.get(Number(row.id)) ?? 0 }),
-  );
+  const counts = creatorPathCounts(db);
+  return rows.map((row) => {
+    const entry = counts.get(Number(row.id));
+    return toCreatorDto({
+      ...row,
+      misaka_video_count: entry?.misaka ?? 0,
+      jav_video_count: entry?.jav ?? 0,
+    });
+  });
 }
 
 export function getCreator(db: Db, id: number): CreatorDto | null {
@@ -147,8 +194,12 @@ export function getCreator(db: Db, id: number): CreatorDto | null {
     )
     .get(id) as any;
   if (!row) return null;
-  const counts = misakaVideoCounts(db, id);
-  return toCreatorDto({ ...row, misaka_video_count: counts.get(id) ?? 0 });
+  const entry = creatorPathCounts(db, id).get(id);
+  return toCreatorDto({
+    ...row,
+    misaka_video_count: entry?.misaka ?? 0,
+    jav_video_count: entry?.jav ?? 0,
+  });
 }
 
 export function createCreator(
