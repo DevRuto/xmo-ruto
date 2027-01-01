@@ -321,6 +321,8 @@ data class StorageStatsDto(
     val totalBytes: Long = 0,
     val b2Bytes: Long = 0,
     val misakaBytes: Long = 0,
+    val hentaiBytes: Long = 0,
+    val javBytes: Long = 0,
 )
 
 @Serializable

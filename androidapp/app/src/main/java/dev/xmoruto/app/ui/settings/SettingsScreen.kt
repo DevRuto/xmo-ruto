@@ -246,6 +246,18 @@ fun SettingsScreen(
                     value = health?.let { formatBytes(it.storage.misakaBytes) } ?: "—",
                     mono = true,
                 )
+                Divider(color = LineSoft)
+                InfoRow(
+                    label = "Hentai size",
+                    value = health?.let { formatBytes(it.storage.hentaiBytes) } ?: "—",
+                    mono = true,
+                )
+                Divider(color = LineSoft)
+                InfoRow(
+                    label = "JAV size",
+                    value = health?.let { formatBytes(it.storage.javBytes) } ?: "—",
+                    mono = true,
+                )
                 Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

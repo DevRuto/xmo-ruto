@@ -69,7 +69,13 @@ describe("xmo-ruto server (integration)", () => {
     expect(health.ffmpeg.available).toBe(true);
     expect(health.ffprobe.available).toBe(true);
     expect(health.dbVersion).toBe(9);
-    expect(health.storage).toEqual({ totalBytes: 0, b2Bytes: 0, misakaBytes: 0 });
+    expect(health.storage).toEqual({
+      totalBytes: 0,
+      b2Bytes: 0,
+      misakaBytes: 0,
+      hentaiBytes: 0,
+      javBytes: 0,
+    });
     expect(health.activeJobs).toEqual([]);
   });
 
@@ -104,6 +110,8 @@ describe("xmo-ruto server (integration)", () => {
     const health = await env.json<HealthDto>("/api/health");
     expect(health.storage.totalBytes).toBeGreaterThan(0);
     expect(health.storage.misakaBytes).toBe(0);
+    expect(health.storage.hentaiBytes).toBe(0);
+    expect(health.storage.javBytes).toBe(0);
     expect(health.storage.b2Bytes).toBe(health.storage.totalBytes);
   });
 
@@ -1060,6 +1068,43 @@ describe("misaka storage", () => {
 
     const again = await post("/api/misaka/relink", { videoIds: [video.id] });
     expect(again.relinked).toEqual([]);
+  });
+
+  it("splits Misaka storage into regular, Hentai and JAV sizes", async () => {
+    makeClip(path.join(env.mediaDir, "Hentai", "Show", "Show - 01.mp4"), {
+      seconds: 2,
+      frequency: 770,
+      container: "mp4",
+    });
+    makeClip(path.join(env.mediaDir, "JAV", "Title [ABC-123].mp4"), {
+      seconds: 2,
+      frequency: 990,
+      container: "mp4",
+    });
+    await env.scan();
+    const list = await env.json<VideoListResult>("/api/videos");
+    const hentai = list.videos.find((item) => item.title.includes("Show - 01"))!;
+    const jav = list.videos.find((item) => item.title.includes("ABC-123"))!;
+    expect(hentai).toBeTruthy();
+    expect(jav).toBeTruthy();
+    await post(`/api/videos/${hentai.id}/move-to-misaka`);
+    await post(`/api/videos/${jav.id}/move-to-misaka`);
+    await env.ctx.jobs.idle();
+
+    const hentaiDetail = await env.json<VideoDetail>(`/api/videos/${hentai.id}`);
+    const javDetail = await env.json<VideoDetail>(`/api/videos/${jav.id}`);
+    const hentaiSize = hentaiDetail.files.find((file) => file.isPrimary)!.sizeBytes;
+    const javSize = javDetail.files.find((file) => file.isPrimary)!.sizeBytes;
+    const health = await env.json<HealthDto>("/api/health");
+    expect(health.storage.hentaiBytes).toBe(hentaiSize);
+    expect(health.storage.javBytes).toBe(javSize);
+    expect(health.storage.totalBytes).toBe(
+      health.storage.b2Bytes +
+        health.storage.misakaBytes +
+        health.storage.hentaiBytes +
+        health.storage.javBytes,
+    );
+    expect(health.storage.misakaBytes).toBeGreaterThan(0);
   });
 
   it("is unavailable when XMO_MISAKA_DIR is unset", async () => {

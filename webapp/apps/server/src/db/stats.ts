@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { RootStats, StatsDto, StorageStatsDto } from "@xmo/shared";
+import { isHentaiPath, isJavPath } from "@xmo/shared";
 import { isPathInside } from "../paths";
 import type { Db } from "./database";
 import { getMisakaRoot, listRoots } from "./misc";
@@ -14,16 +15,27 @@ export function getStorageStats(db: Db): StorageStatsDto {
     )
     .all() as { path: string; size_bytes: number }[];
   let totalBytes = 0;
+  let b2Bytes = 0;
   let misakaBytes = 0;
+  let hentaiBytes = 0;
+  let javBytes = 0;
   for (const row of rows) {
     const size = Math.max(0, Number(row.size_bytes ?? 0));
     totalBytes += size;
-    if (misakaPath && isPathInside(misakaPath, row.path)) misakaBytes += size;
+    if (misakaPath && isPathInside(misakaPath, row.path)) {
+      if (isHentaiPath(row.path)) hentaiBytes += size;
+      else if (isJavPath(row.path)) javBytes += size;
+      else misakaBytes += size;
+    } else {
+      b2Bytes += size;
+    }
   }
   return {
     totalBytes,
-    b2Bytes: totalBytes - misakaBytes,
+    b2Bytes,
     misakaBytes,
+    hentaiBytes,
+    javBytes,
   };
 }
 

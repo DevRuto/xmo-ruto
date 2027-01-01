@@ -279,6 +279,8 @@ export interface StorageStatsDto {
   totalBytes: number;
   b2Bytes: number;
   misakaBytes: number;
+  hentaiBytes: number;
+  javBytes: number;
 }
 
 export interface HealthDto {

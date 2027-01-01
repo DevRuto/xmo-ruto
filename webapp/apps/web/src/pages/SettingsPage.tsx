@@ -387,7 +387,7 @@ export function SettingsPage() {
               <div className="text-xs text-zinc-300">version {health?.version ?? "0.1.0"}</div>
             </div>
           </div>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-lg border border-line bg-surface-2 p-3">
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 Library size
@@ -409,6 +409,20 @@ export function SettingsPage() {
               <div className="text-xs text-zinc-300">
                 {formatBytes(health?.storage.misakaBytes)}
               </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Hentai
+              </div>
+              <div className="text-xs text-zinc-300">
+                {formatBytes(health?.storage.hentaiBytes)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-line bg-surface-2 p-3">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                JAV
+              </div>
+              <div className="text-xs text-zinc-300">{formatBytes(health?.storage.javBytes)}</div>
             </div>
           </div>
           {health && (!health.ffmpeg.available || !health.ffprobe.available) && (
