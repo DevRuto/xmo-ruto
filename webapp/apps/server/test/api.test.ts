@@ -583,14 +583,14 @@ describe("xmo-ruto server (integration)", () => {
     const originalPath = path.join(env.mediaDir, "sub", "holiday clip.mp4");
     const res = await env.req(`/api/videos/${other.id}`, { method: "DELETE" });
     expect(res.status).toBe(200);
-    expect(fs.existsSync(originalPath)).toBe(false);
+    expect(fs.existsSync(originalPath)).toBe(true);
 
     const trash = await env.json<TrashItemDto[]>("/api/trash");
     expect(trash).toHaveLength(1);
     expect(trash[0]!.id).toBe(other.id);
     expect(trash[0]!.deletedAt).toBeTruthy();
-    expect(trash[0]!.files[0]!.status).toBe("trashed");
-    expect(fs.existsSync(path.join(env.dataDir, "trash", String(other.id)))).toBe(true);
+    expect(trash[0]!.files[0]!.status).toBe("present");
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(other.id)))).toBe(false);
 
     const trashedGone = await env.req(`/api/videos/${other.id}`);
     expect(trashedGone.status).toBe(404);
@@ -675,7 +675,8 @@ describe("creator deletion job", () => {
     await patch(`/api/videos/${alpha.id}`, { creatorIds: [creator.id] });
     await patch(`/api/videos/${beta.id}`, { creatorIds: [creator.id, otherCreator.id] });
     expect((await env.req(`/api/videos/${beta.id}`, { method: "DELETE" })).status).toBe(200);
-    expect(fs.existsSync(path.join(env.dataDir, "trash", String(beta.id)))).toBe(true);
+    expect(fs.existsSync(betaPath)).toBe(true);
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(beta.id)))).toBe(false);
 
     const job = await post(`/api/creators/${creator.id}/delete-videos`);
     expect(job.type).toBe("delete-creator");

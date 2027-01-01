@@ -435,12 +435,12 @@ fun VideoScreen(
             onDismissRequest = { if (!state.deleting) showDelete = false },
             containerColor = Surface1,
             title = {
-                Text("Move to trash", style = MaterialTheme.typography.headlineSmall, color = Ink)
+                Text("Flag for deletion", style = MaterialTheme.typography.headlineSmall, color = Ink)
             },
             text = {
                 Column {
                     Text(
-                        text = "Move “${state.video?.title.orEmpty()}” to Trash? The file moves to the Trash folder and can be restored or permanently deleted later.",
+                        text = "Flag “${state.video?.title.orEmpty()}” for deletion? It is hidden from the library but its file stays where it is. You can restore it or permanently delete it later.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                     )
@@ -452,7 +452,7 @@ fun VideoScreen(
             },
             confirmButton = {
                 PrimaryButton(
-                    text = if (state.deleting) "Moving…" else "Move to trash",
+                    text = if (state.deleting) "Flagging…" else "Flag for deletion",
                     onClick = {
                         viewModel.moveToTrash {
                             showDelete = false
@@ -522,7 +522,7 @@ private fun VideoTopBar(
                 } else {
                     Icon(
                         Icons.Rounded.DeleteOutline,
-                        contentDescription = "Move to trash",
+                        contentDescription = "Flag for deletion",
                         tint = TextPrimary,
                     )
                 }

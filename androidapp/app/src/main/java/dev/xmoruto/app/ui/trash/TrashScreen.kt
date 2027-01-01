@@ -138,7 +138,7 @@ fun TrashScreen(
                     EmptyState(
                         icon = Icons.Rounded.DeleteOutline,
                         title = "Trash is empty",
-                        description = "When you delete a video, its file moves to the Trash folder on the server and shows up here for review.",
+                        description = "When you delete a video, it is flagged for deletion on the server and shows up here for review.",
                         actionLabel = "Back",
                         onAction = onBack,
                     )
@@ -178,7 +178,7 @@ fun TrashScreen(
             },
             text = {
                 Text(
-                    text = "Permanently delete “${deleting.title}”? The file in the Trash folder and its database record will be removed. This cannot be undone.",
+                    text = "Permanently delete “${deleting.title}”? The source file and its database record will be removed. This cannot be undone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )

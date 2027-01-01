@@ -53,18 +53,6 @@ async function rollbackMoves(moved: MovedFile[]): Promise<void> {
   }
 }
 
-function uniqueDestination(dir: string, name: string): string {
-  const ext = path.extname(name);
-  const stem = name.slice(0, name.length - ext.length);
-  let candidate = path.join(dir, name);
-  let suffix = 2;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(dir, `${stem}-${suffix}${ext}`);
-    suffix++;
-  }
-  return candidate;
-}
-
 export function listTrash(db: Db): TrashItemDto[] {
   const rows = db
     .prepare("SELECT * FROM videos WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC")
@@ -94,60 +82,12 @@ export function listTrash(db: Db): TrashItemDto[] {
   });
 }
 
-export async function trashVideo(db: Db, config: AppConfig, videoId: number): Promise<boolean> {
-  const video = db
-    .prepare("SELECT id FROM videos WHERE id = ? AND deleted_at IS NULL")
-    .get(videoId);
-  if (!video) return false;
-
-  const files = db
-    .prepare(
-      "SELECT id, video_id, path, status, trash_path FROM files WHERE video_id = ? ORDER BY is_primary DESC, id ASC",
-    )
-    .all(videoId) as unknown as TrashFileRow[];
-  const trashDir = path.join(dataPaths.trash(config.dataDir), String(videoId));
-  const moved: MovedFile[] = [];
-
-  try {
-    for (const file of files) {
-      if (file.status !== "present" || !(await fileExists(file.path))) continue;
-      const baseName = path.basename(file.path) || `file-${file.id}`;
-      const destination = uniqueDestination(trashDir, `${file.id}-${baseName}`);
-      await moveFile(file.path, destination);
-      moved.push({ fileId: file.id, from: file.path, to: destination });
-    }
-  } catch (error) {
-    await rollbackMoves(moved);
-    throw error;
-  }
-
-  const movedByFile = new Map(moved.map((item) => [item.fileId, item]));
-  try {
-    transaction(db, () => {
-      const now = nowIso();
-      const updateFile = db.prepare(
-        "UPDATE files SET status = ?, trash_path = ?, updated_at = ? WHERE id = ?",
-      );
-      for (const file of files) {
-        const item = movedByFile.get(file.id);
-        if (item) {
-          updateFile.run("trashed", item.to, now, file.id);
-        } else if (file.status === "present") {
-          updateFile.run("missing", null, now, file.id);
-        }
-      }
-      db.prepare("UPDATE videos SET deleted_at = ?, updated_at = ? WHERE id = ?").run(
-        now,
-        now,
-        videoId,
-      );
-    });
-  } catch (error) {
-    await rollbackMoves(moved);
-    throw error;
-  }
-
-  return true;
+export async function trashVideo(db: Db, videoId: number): Promise<boolean> {
+  const now = nowIso();
+  const result = db
+    .prepare("UPDATE videos SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
+    .run(now, now, videoId);
+  return Number(result.changes) > 0;
 }
 
 export async function restoreTrashedVideo(
@@ -264,23 +204,11 @@ export async function deleteTrashedVideo(
   db: Db,
   config: AppConfig,
   videoId: number,
+  log?: Logger,
 ): Promise<boolean> {
   const video = db
     .prepare("SELECT id FROM videos WHERE id = ? AND deleted_at IS NOT NULL")
     .get(videoId);
   if (!video) return false;
-
-  const trashRoot = dataPaths.trash(config.dataDir);
-  const files = db
-    .prepare("SELECT id, trash_path FROM files WHERE video_id = ? AND trash_path IS NOT NULL")
-    .all(videoId) as { id: number; trash_path: string }[];
-  for (const file of files) {
-    if (!isPathInside(trashRoot, file.trash_path)) continue;
-    await fs.promises.rm(file.trash_path, { force: true });
-  }
-  await fs.promises.rm(path.join(trashRoot, String(videoId)), {
-    recursive: true,
-    force: true,
-  });
-  return deleteVideoRecord(db, videoId);
+  return deleteVideoPermanently(db, config, videoId, log);
 }

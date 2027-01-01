@@ -47,7 +47,7 @@ function TrashRow({
             {item.code && <Badge>{item.code}</Badge>}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-zinc-500">
-            <span>moved to trash {formatRelative(item.deletedAt)}</span>
+            <span>flagged for deletion {formatRelative(item.deletedAt)}</span>
             {item.durationMs !== null && <span>{formatDuration(item.durationMs)}</span>}
             <span>{formatBytes(item.sizeBytes)}</span>
             {item.recordedAt && <span>recorded {formatRecorded(item.recordedAt)}</span>}
@@ -159,9 +159,9 @@ export function TrashPage() {
         )}
 
         <div className="mb-4 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-xs leading-relaxed text-zinc-500">
-          Videos moved here keep their catalog details and files, but no longer appear in the
-          library. Restore puts the file back at its original path; Delete forever removes both the
-          file and its database record.
+          Videos here are flagged for deletion and hidden from the library, while their files stay
+          where they are. Restore clears the flag; Delete forever removes the source file and its
+          database record.
         </div>
 
         {isLoading ? (
@@ -175,7 +175,7 @@ export function TrashPage() {
                 <EmptyState
                   icon={<Trash2 className="h-6 w-6" />}
                   title="Trash is empty"
-                  description="When you delete a video, its file moves to the Trash folder and shows up here for review."
+                  description="When you delete a video, it is flagged for deletion and shows up here for review."
                 />
               </div>
             )}
@@ -202,8 +202,7 @@ export function TrashPage() {
           deleting ? (
             <>
               Permanently delete <strong className="text-zinc-200">{deleting.title}</strong>? The
-              file in the Trash folder and its database record will be removed. This cannot be
-              undone.
+              source file and its database record will be removed. This cannot be undone.
             </>
           ) : null
         }

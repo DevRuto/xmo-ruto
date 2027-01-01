@@ -338,8 +338,8 @@ export function VideoPage() {
               variant="ghost"
               size="icon"
               onClick={() => setDeleteOpen(true)}
-              title="Move to trash"
-              aria-label="Move to trash"
+              title="Flag for deletion"
+              aria-label="Flag for deletion"
             >
               <Trash2 className="h-4 w-4 text-zinc-400 hover:text-red-400" />
             </Button>
@@ -547,9 +547,9 @@ export function VideoPage() {
       <ConfirmDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="Move to trash"
-        message={`Move “${video.title}” to Trash? The file is moved to the Trash folder and can be restored or permanently deleted later.`}
-        confirmLabel="Move to trash"
+        title="Flag for deletion"
+        message={`Flag “${video.title}” for deletion? It is hidden from the library but its file stays where it is. You can restore it or permanently delete it later.`}
+        confirmLabel="Flag for deletion"
         danger
         busy={deleting}
         onConfirm={() => void confirmDelete()}

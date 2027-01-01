@@ -209,7 +209,7 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
 
   app.delete("/api/videos/:id", async (c) => {
     const id = idParam(c);
-    if (!(await trashVideo(ctx.db, ctx.config, id))) throw notFound("Video not found");
+    if (!(await trashVideo(ctx.db, id))) throw notFound("Video not found");
     ctx.bus.publish({ type: "library" });
     return c.json({ ok: true });
   });

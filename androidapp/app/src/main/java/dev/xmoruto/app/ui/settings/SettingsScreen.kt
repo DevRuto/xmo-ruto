@@ -403,7 +403,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 20.dp).padding(top = 14.dp),
             ) {
                 Text(
-                    text = "Deleted videos move to the Trash folder on the server instead of being erased. Review them to restore a file or permanently delete it with its catalog record.",
+                    text = "Deleted videos are flagged for deletion on the server and hidden from the library; their files stay where they are. Review them to restore a video or permanently delete its source file and catalog record.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                 )
