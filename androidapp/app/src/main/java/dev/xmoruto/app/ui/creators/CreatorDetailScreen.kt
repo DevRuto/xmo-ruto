@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -64,6 +65,7 @@ import dev.xmoruto.app.ui.components.VideoCard
 import dev.xmoruto.app.ui.rememberAppViewModel
 import dev.xmoruto.app.ui.theme.Amber
 import dev.xmoruto.app.ui.theme.AmberLight
+import dev.xmoruto.app.ui.theme.Danger
 import dev.xmoruto.app.ui.theme.Gold
 import dev.xmoruto.app.ui.theme.Ink
 import dev.xmoruto.app.ui.theme.Line
@@ -91,6 +93,7 @@ fun CreatorDetailScreen(
     val creator = state.creator
     val error = state.error
     var showMoveMisaka by rememberSaveable { mutableStateOf(false) }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
     val onMisakaCount = state.videos.count { it.onMisaka }
     val canMoveToMisaka = state.misakaConfigured && state.total > 0 &&
         !(state.videos.size >= state.total && state.videos.all { it.onMisaka })
@@ -107,6 +110,30 @@ fun CreatorDetailScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
             Kicker("CREATOR")
+            Spacer(Modifier.weight(1f))
+            if (creator != null) {
+                IconButton(
+                    onClick = {
+                        viewModel.clearDeleteError()
+                        showDelete = true
+                    },
+                    enabled = !state.deleting,
+                ) {
+                    if (state.deleting) {
+                        CircularProgressIndicator(
+                            color = Danger,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.DeleteForever,
+                            contentDescription = "Delete creator and videos",
+                            tint = Danger,
+                        )
+                    }
+                }
+            }
         }
 
         when {
@@ -219,6 +246,68 @@ fun CreatorDetailScreen(
                         onClick = { showMoveMisaka = false },
                         enabled = !state.movingToMisaka,
                     ) {
+                        Text("Cancel", color = TextMuted)
+                    }
+                },
+            )
+        }
+
+        if (showDelete && creator != null) {
+            val deleteProgress = state.deleteProgress
+            val deleteError = state.deleteError
+            AlertDialog(
+                onDismissRequest = { if (!state.deleting) showDelete = false },
+                containerColor = Surface1,
+                title = {
+                    Text("Delete creator and videos", style = MaterialTheme.typography.headlineSmall, color = Ink)
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Permanently delete “${creator.name}” and all videos by this creator? The video files and database records will be removed, including videos that also list other creators. This cannot be undone.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                        )
+                        if (deleteProgress != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Amber,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = deleteProgress,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmberLight,
+                                )
+                            }
+                        }
+                        if (deleteError != null) {
+                            Spacer(Modifier.height(10.dp))
+                            ErrorBanner(message = deleteError)
+                        }
+                    }
+                },
+                confirmButton = {
+                    PrimaryButton(
+                        text = if (state.deleting) "Deleting…" else "Delete permanently",
+                        onClick = {
+                            viewModel.deleteCreatorAndVideos {
+                                showDelete = false
+                                onBack()
+                            }
+                        },
+                        enabled = !state.deleting,
+                        loading = state.deleting,
+                        icon = Icons.Rounded.DeleteForever,
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDelete = false }, enabled = !state.deleting) {
                         Text("Cancel", color = TextMuted)
                     }
                 },

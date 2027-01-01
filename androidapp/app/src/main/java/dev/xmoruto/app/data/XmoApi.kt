@@ -133,6 +133,7 @@ class XmoApi(
     suspend fun creators(): List<CreatorDto> = get("/api/creators")
     suspend fun rateCreator(id: Long, rating: Int): CreatorDto =
         send("PATCH", "/api/creators/$id", json.encodeToString(CreatorRatingBody(rating)))
+    suspend fun deleteCreator(id: Long): OkResponse = send("DELETE", "/api/creators/$id")
     suspend fun collections(): List<CollectionDto> = get("/api/collections")
     suspend fun collection(id: Long): CollectionDetail = get("/api/collections/$id")
 

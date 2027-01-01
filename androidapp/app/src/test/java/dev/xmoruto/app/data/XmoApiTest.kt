@@ -439,6 +439,17 @@ class XmoApiTest {
     }
 
     @Test
+    fun deletesCreator() = runBlocking {
+        enqueue(200, """{"ok":true}""")
+
+        val result = api.deleteCreator(7)
+        val request = takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/creators/7", request.path)
+        assertTrue(result.ok)
+    }
+
+    @Test
     fun uploadsVideoWithProgressAndDecodesResult() = runBlocking {
         enqueue(
             201,

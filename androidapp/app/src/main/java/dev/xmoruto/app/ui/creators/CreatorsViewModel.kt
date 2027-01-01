@@ -112,6 +112,9 @@ data class CreatorDetailUiState(
     val misakaConfigured: Boolean = false,
     val movingToMisaka: Boolean = false,
     val misakaNotice: String? = null,
+    val deleting: Boolean = false,
+    val deleteProgress: String? = null,
+    val deleteError: String? = null,
 )
 
 class CreatorDetailViewModel(
@@ -226,6 +229,64 @@ class CreatorDetailViewModel(
                 }
             }
         }
+    }
+
+    fun clearDeleteError() {
+        _state.update { it.copy(deleteError = null) }
+    }
+
+    fun deleteCreatorAndVideos(onDeleted: () -> Unit) {
+        if (_state.value.deleting) return
+        _state.update { it.copy(deleting = true, deleteProgress = "Loading videos…", deleteError = null) }
+        viewModelScope.launch {
+            try {
+                val videoIds = collectCreatorVideoIds()
+                val trashedIds = api.trash()
+                    .filter { item -> item.creators.any { it.id == creatorId } }
+                    .map { it.id }
+                val total = videoIds.size + trashedIds.size
+                var done = 0
+                for (id in trashedIds) {
+                    _state.update { it.copy(deleteProgress = "Deleting ${done + 1} of $total…") }
+                    api.deleteTrashVideo(id)
+                    done++
+                }
+                for (id in videoIds) {
+                    _state.update { it.copy(deleteProgress = "Deleting ${done + 1} of $total…") }
+                    api.trashVideo(id)
+                    api.deleteTrashVideo(id)
+                    done++
+                }
+                _state.update { it.copy(deleteProgress = "Deleting creator…") }
+                api.deleteCreator(creatorId)
+                _state.update { it.copy(deleting = false, deleteProgress = null, deleteError = null) }
+                onDeleted()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(deleting = false, deleteProgress = null, deleteError = errorText(error))
+                }
+            }
+        }
+    }
+
+    private suspend fun collectCreatorVideoIds(): List<Long> {
+        val ids = mutableListOf<Long>()
+        var offset = 0
+        while (true) {
+            val page = api.videos(
+                VideoFilter(
+                    creators = listOf(creatorId),
+                    limit = 200,
+                    offset = offset,
+                ),
+            )
+            ids += page.videos.map { it.id }
+            offset += page.videos.size
+            if (page.videos.isEmpty() || offset >= page.total) break
+        }
+        return ids.distinct()
     }
 
     fun moveToMisaka() {
