@@ -19,6 +19,8 @@ import {
   type PlaybackInfo,
   type SavedFilterDto,
   type SettingsDto,
+  type ShowDetailDto,
+  type ShowDto,
   type StatsDto,
   type TagDto,
   type TrashItemDto,
@@ -216,6 +218,9 @@ export const api = {
     request<{ ok: boolean }>(`/api/collections/${id}/videos/${videoId}`, { method: "DELETE" }),
   reorderCollection: (id: number, videoIds: number[]) =>
     request<{ ok: boolean }>(`/api/collections/${id}/order`, jsonInit("PATCH", { videoIds })),
+
+  shows: () => request<ShowDto[]>("/api/shows"),
+  show: (id: string) => request<ShowDetailDto>(`/api/shows/${encodeURIComponent(id)}`),
 
   savedFilters: () => request<SavedFilterDto[]>("/api/saved-filters"),
   createSavedFilter: (body: { name: string; filter: Record<string, string> }) =>

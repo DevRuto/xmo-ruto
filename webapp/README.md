@@ -61,6 +61,15 @@ npm run dev   # API on http://127.0.0.1:8420 + Vite on http://127.0.0.1:5173 (pr
 
 Open the Vite URL (`http://127.0.0.1:5173`) during development. `npm run dev:server` and `npm run dev:web` run the two halves separately.
 
+To point the Vite dev server's `/api` proxy at production instead of the local API (no local server needed):
+
+```powershell
+$env:XMO_API_PROXY = "https://xmo.ruto.sh"
+npm run dev:web
+```
+
+This uses your prod session/API credentials from the browser and can mutate prod data; clear the env var to return to the local API.
+
 ## Docker
 
 A `Dockerfile` and `docker-compose.yml` are included. The compose file mounts `./videos` read-only at `/media/videos` and keeps state in a named `xmo-data` volume; the image bundles ffmpeg, runs as the non-root `node` user and exposes a healthcheck.

@@ -62,6 +62,19 @@ export function useCollection(id: number) {
   });
 }
 
+export function useShows() {
+  return useQuery({ queryKey: ["shows"], queryFn: api.shows });
+}
+
+export function useShow(id: string) {
+  return useQuery({
+    queryKey: ["show", id],
+    queryFn: () => api.show(id),
+    enabled: Boolean(id),
+    retry: false,
+  });
+}
+
 export function useSavedFilters() {
   return useQuery({ queryKey: ["savedFilters"], queryFn: api.savedFilters });
 }
@@ -129,6 +142,8 @@ export function useInvalidateLibrary() {
           "creators",
           "collections",
           "collection",
+          "shows",
+          "show",
           "savedFilters",
           "similar",
           "jobs",

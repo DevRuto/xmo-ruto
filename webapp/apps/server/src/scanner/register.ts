@@ -1,4 +1,3 @@
-import path from "node:path";
 import { applyFilenameMapping, type FilenameMappingRule } from "@xmo/shared";
 import { type Db, nowIso, transaction } from "../db/database";
 import { createVideoFromMapping, insertPendingFile } from "../db/pending";
@@ -81,7 +80,7 @@ export function registerDiscoveredFile(args: {
     };
   }
 
-  const mapping = applyFilenameMapping(path.basename(filePath), mappingRules);
+  const mapping = applyFilenameMapping(filePath, mappingRules);
 
   if (reviewNewFiles) {
     const pending = insertPendingFile(db, {

@@ -10,6 +10,7 @@ import { registerLibraryRoutes } from "./routes/library";
 import { registerMediaRoutes } from "./routes/media";
 import { registerMisakaRoutes } from "./routes/misaka";
 import { registerPendingRoutes } from "./routes/pending";
+import { registerShowRoutes } from "./routes/shows";
 import { registerSystemRoutes } from "./routes/system";
 import { registerTaxonomyRoutes } from "./routes/taxonomy";
 import { registerTrashRoutes } from "./routes/trash";
@@ -101,6 +102,7 @@ export function createApp(ctx: AppContext): Hono {
   registerVideoRoutes(app, ctx);
   registerTrashRoutes(app, ctx);
   registerTaxonomyRoutes(app, ctx);
+  registerShowRoutes(app, ctx);
   registerMediaRoutes(app, ctx);
   registerMisakaRoutes(app, ctx);
   registerAndroidRoutes(app, ctx);

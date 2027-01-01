@@ -137,6 +137,9 @@ class XmoApi(
     suspend fun collections(): List<CollectionDto> = get("/api/collections")
     suspend fun collection(id: Long): CollectionDetail = get("/api/collections/$id")
 
+    suspend fun shows(): List<ShowDto> = get("/api/shows")
+    suspend fun show(id: String): ShowDetailDto = get("/api/shows/$id")
+
     suspend fun createCollection(name: String, description: String = ""): CollectionDto =
         send("POST", "/api/collections", json.encodeToString(CollectionCreateBody(name, description)))
 

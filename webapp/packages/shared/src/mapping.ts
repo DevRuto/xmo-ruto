@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseFilename } from "./filename";
+import { HENTAI_SHOW_RULE_ID, HENTAI_SHOW_RULE_NAME, parseHentaiShowFile } from "./shows";
 
 export interface FilenameMappingRule {
   id: string;
@@ -139,6 +140,20 @@ export function applyFilenameMapping(
   const base = fileName.split(/[\\/]/).pop() ?? fileName;
   const fallback = parseFilename(base);
   const stem = stripExtension(base);
+  const showInfo = parseHentaiShowFile(fileName);
+  if (showInfo) {
+    return {
+      matched: true,
+      ruleId: HENTAI_SHOW_RULE_ID,
+      ruleName: HENTAI_SHOW_RULE_NAME,
+      groups: { show: showInfo.show, episode: showInfo.episode ?? "" },
+      title: showInfo.title,
+      code: "",
+      performers: [],
+      recordedAt: fallback.recordedAt,
+      error: null,
+    };
+  }
   let firstError: string | null = null;
 
   for (const rule of rules) {

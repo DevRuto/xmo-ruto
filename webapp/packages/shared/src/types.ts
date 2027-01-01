@@ -143,6 +143,21 @@ export interface CollectionDetail extends CollectionDto {
   videos: VideoSummary[];
 }
 
+export interface ShowDto {
+  id: string;
+  name: string;
+  folder: string;
+  rootId: number;
+  rootName: string;
+  videoCount: number;
+  coverVideoId: number | null;
+  coverThumbKey: string | null;
+}
+
+export interface ShowDetailDto extends ShowDto {
+  videos: VideoSummary[];
+}
+
 export interface SavedFilterDto {
   id: number;
   name: string;

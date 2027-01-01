@@ -36,7 +36,7 @@ xmo-ruto is a self-hosted video library ("remake of Stash"): it scans folders of
 Run from the project root (`webapp`; Windows PowerShell; use `npm` — pnpm is not installed):
 
 - `npm install` — install all workspaces.
-- `npm run dev` — API (`tsx watch`, port 8420) + Vite dev server (port 5173, proxies `/api` including SSE). Open http://127.0.0.1:5173.
+- `npm run dev` — API (`tsx watch`, port 8420) + Vite dev server (port 5173, proxies `/api` including SSE). Open http://127.0.0.1:5173. Set `XMO_API_PROXY=https://xmo.ruto.sh` (or `VITE_API_PROXY`) and run `npm run dev:web` to proxy `/api` to production instead of the local API.
 - `npm run build` — build web (`apps/web/dist`) then bundle server (`apps/server/dist/index.js` via esbuild).
 - `npm start` — run the production bundle on http://127.0.0.1:8420.
 - `npm test` — shared tests + server tests (real ffmpeg, temp data dirs, ~6 s; 38 server tests incl. unit tests).

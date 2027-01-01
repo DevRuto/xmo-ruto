@@ -24,6 +24,7 @@ import {
   Settings,
   Tag,
   Trash2,
+  Tv,
   Users,
   Volume2,
   VolumeX,
@@ -348,6 +349,13 @@ function RailContent({
           icon={ListVideo}
           label="Collections"
           count={stats?.collections}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
+        <RailLink
+          to="/shows"
+          icon={Tv}
+          label="Shows"
           collapsed={collapsed}
           onNavigate={onNavigate}
         />

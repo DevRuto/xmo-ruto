@@ -4,6 +4,7 @@ import { ensureInitialUser } from "./db/auth";
 import { type Db, openDatabase } from "./db/database";
 import { migrate } from "./db/migrations";
 import { ensureMisakaRoot, listVideoIdsNeedingIngest, markInterruptedJobs } from "./db/misc";
+import { normalizeHentaiShowTitles } from "./db/shows";
 import { EventBus } from "./jobs/bus";
 import { registerJobHandlers } from "./jobs/handlers";
 import { JobQueue } from "./jobs/queue";
@@ -39,6 +40,7 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
 
   const db = openDatabase(dataPaths.db(config.dataDir));
   migrate(db);
+  normalizeHentaiShowTitles(db);
   ensureInitialUser(db, config.initialUser);
   if (config.misakaDir) {
     fs.mkdirSync(config.misakaDir, { recursive: true });

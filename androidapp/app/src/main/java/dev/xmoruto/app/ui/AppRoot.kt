@@ -12,11 +12,13 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -69,6 +71,9 @@ import dev.xmoruto.app.ui.library.LibraryScreen
 import dev.xmoruto.app.ui.library.LibraryViewModel
 import dev.xmoruto.app.ui.settings.SettingsScreen
 import dev.xmoruto.app.ui.settings.SettingsViewModel
+import dev.xmoruto.app.ui.shows.ShowDetailScreen
+import dev.xmoruto.app.ui.shows.ShowsScreen
+import dev.xmoruto.app.ui.shows.ShowsViewModel
 import dev.xmoruto.app.ui.trash.TrashScreen
 import dev.xmoruto.app.ui.trash.TrashViewModel
 import dev.xmoruto.app.ui.upload.UploadScreen
@@ -91,6 +96,7 @@ private enum class RootTab(
 ) {
     DECK("deck", "Deck", Icons.Outlined.Home, Icons.Rounded.Home),
     LIBRARY("library", "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
+    SHOWS("shows", "Shows", Icons.Outlined.Tv, Icons.Rounded.Tv),
     CREATORS("creators", "Creators", Icons.Outlined.People, Icons.Rounded.People),
     COLLECTIONS(
         "collections",
@@ -116,6 +122,7 @@ fun AppRoot(
     val selectedTab = when {
         route == RootTab.DECK.route -> RootTab.DECK
         route?.startsWith("library") == true -> RootTab.LIBRARY
+        route == RootTab.SHOWS.route -> RootTab.SHOWS
         route == RootTab.CREATORS.route -> RootTab.CREATORS
         route == RootTab.COLLECTIONS.route -> RootTab.COLLECTIONS
         route == RootTab.SETTINGS.route -> RootTab.SETTINGS
@@ -198,6 +205,33 @@ fun AppRoot(
                     onSetMinRating = viewModel::setMinRating,
                     onToggleTag = viewModel::toggleTag,
                     onApplySavedFilter = viewModel::applySavedFilter,
+                    onOpenVideo = { videoId -> navController.navigate("video/$videoId") },
+                )
+            }
+
+            composable(RootTab.SHOWS.route) {
+                val viewModel = rememberAppViewModel("shows:$baseUrl") { ShowsViewModel(it.api) }
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                ShowsScreen(
+                    state = state,
+                    baseUrl = baseUrl,
+                    onRefresh = viewModel::refresh,
+                    onOpenShow = { showId ->
+                        navController.navigate("show/$showId")
+                    },
+                )
+            }
+
+            composable(
+                route = "show/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                val showId = entry.arguments?.getString("id") ?: return@composable
+                ShowDetailScreen(
+                    showId = showId,
+                    baseUrl = baseUrl,
+                    blurPreviews = appState.blurPreviews,
+                    onBack = { navController.popBackStack() },
                     onOpenVideo = { videoId -> navController.navigate("video/$videoId") },
                 )
             }

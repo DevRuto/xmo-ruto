@@ -177,6 +177,31 @@ data class CollectionDetail(
 )
 
 @Serializable
+data class ShowDto(
+    val id: String = "",
+    val name: String = "",
+    val folder: String = "",
+    val rootId: Long = 0,
+    val rootName: String = "",
+    val videoCount: Int = 0,
+    val coverVideoId: Long? = null,
+    val coverThumbKey: String? = null,
+)
+
+@Serializable
+data class ShowDetailDto(
+    val id: String = "",
+    val name: String = "",
+    val folder: String = "",
+    val rootId: Long = 0,
+    val rootName: String = "",
+    val videoCount: Int = 0,
+    val coverVideoId: Long? = null,
+    val coverThumbKey: String? = null,
+    val videos: List<VideoSummary> = emptyList(),
+)
+
+@Serializable
 data class SavedFilterDto(
     val id: Long,
     val name: String,

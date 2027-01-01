@@ -111,4 +111,27 @@ describe("filename mapping", () => {
     expect(sanitized[0]!.id).toBe("default");
     expect(sanitizeFilenameRules("nope")).toHaveLength(1);
   });
+
+  it("hardcodes Hentai show parsing from the show folder and strips metadata", () => {
+    const result = applyFilenameMapping(
+      "/media/misaka/Hentai/Oni Chichi Collection/Oni Chichi/Oni Chichi - 02 [1080p-HEVC][hstream.moe].mkv",
+      defaultFilenameRules(),
+    );
+    expect(result.matched).toBe(true);
+    expect(result.ruleId).toBe("hentai-show");
+    expect(result.title).toBe("Oni Chichi - 02");
+    expect(result.code).toBe("");
+    expect(result.performers).toEqual([]);
+    expect(result.groups).toEqual({ show: "Oni Chichi", episode: "02" });
+  });
+
+  it("falls back to the filename show name for files directly in Hentai", () => {
+    const result = applyFilenameMapping(
+      "/media/misaka/Hentai/Resort Boin - 1 [1080p].mp4",
+      defaultFilenameRules(),
+    );
+    expect(result.ruleId).toBe("hentai-show");
+    expect(result.title).toBe("Resort Boin - 1");
+    expect(result.groups).toEqual({ show: "Resort Boin", episode: "1" });
+  });
 });

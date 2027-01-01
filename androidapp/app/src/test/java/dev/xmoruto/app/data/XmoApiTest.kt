@@ -263,6 +263,55 @@ class XmoApiTest {
     }
 
     @Test
+    fun decodesShowsAndShowDetail() = runBlocking {
+        enqueue(
+            200,
+            """
+            [
+              {
+                "id": "Wy0yLCJzb3ciLCJPbmkgQ2hpY2hpIl0",
+                "name": "Oni Chichi",
+                "folder": "Oni Chichi Collection/Oni Chichi",
+                "rootId": 2,
+                "rootName": "Misaka",
+                "videoCount": 2,
+                "coverVideoId": 585,
+                "coverThumbKey": "k585"
+              }
+            ]
+            """.trimIndent(),
+        )
+        enqueue(
+            200,
+            """
+            {
+              "id": "Wy0yLCJzb3ciLCJPbmkgQ2hpY2hpIl0",
+              "name": "Oni Chichi",
+              "folder": "Oni Chichi Collection/Oni Chichi",
+              "rootId": 2,
+              "rootName": "Misaka",
+              "videoCount": 2,
+              "coverVideoId": 585,
+              "coverThumbKey": "k585",
+              "videos": [
+                { "id": 585, "title": "Oni Chichi - 01", "thumbKey": "k585" }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val shows = api.shows()
+        val detail = api.show("Wy0yLCJzb3ciLCJPbmkgQ2hpY2hpIl0")
+
+        assertEquals("/api/shows", takeRequest().path)
+        assertEquals("/api/shows/Wy0yLCJzb3ciLCJPbmkgQ2hpY2hpIl0", takeRequest().path)
+        assertEquals("Oni Chichi", shows.single().name)
+        assertEquals(2, shows.single().videoCount)
+        assertEquals("Oni Chichi - 01", detail.videos.single().title)
+        assertEquals(585L, detail.coverVideoId)
+    }
+
+    @Test
     fun decodesPlaybackAndCollections() = runBlocking {
         enqueue(
             200,

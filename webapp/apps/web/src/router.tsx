@@ -10,6 +10,8 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { MisakaPage } from "./pages/MisakaPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { ShowPage } from "./pages/ShowPage";
+import { ShowsPage } from "./pages/ShowsPage";
 import { TagsPage } from "./pages/TagsPage";
 import { TrashPage } from "./pages/TrashPage";
 import { VideoPage } from "./pages/VideoPage";
@@ -73,6 +75,18 @@ const collectionRoute = createRoute({
   component: CollectionPage,
 });
 
+const showsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shows",
+  component: ShowsPage,
+});
+
+const showRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shows/$id",
+  component: ShowPage,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
@@ -101,6 +115,8 @@ const routeTree = rootRoute.addChildren([
   creatorRoute,
   collectionsRoute,
   collectionRoute,
+  showsRoute,
+  showRoute,
   settingsRoute,
   trashRoute,
   misakaRoute,

@@ -234,10 +234,7 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     const video = requireVideo(ctx, id);
     const primary = video.files.find((file) => file.isPrimary) ?? video.files[0];
     if (!primary) throw badRequest("Video has no file to parse");
-    const mapping = applyFilenameMapping(
-      path.basename(primary.path),
-      getSettings(ctx.db).filenameRules,
-    );
+    const mapping = applyFilenameMapping(primary.path, getSettings(ctx.db).filenameRules);
     updateVideo(ctx.db, id, {
       title: mapping.title,
       code: mapping.code,
