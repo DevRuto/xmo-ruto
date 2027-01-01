@@ -276,6 +276,13 @@ export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ ok: true });
   });
 
+  app.post("/api/creators/:id/delete-videos", (c) => {
+    const id = idParam(c);
+    if (!getCreator(ctx.db, id)) throw notFound("Creator not found");
+    const job = ctx.jobs.enqueue("delete-creator", { creatorId: id });
+    return c.json(job, 202);
+  });
+
   // -------------------------------------------------------------------------
   // Collections
   // -------------------------------------------------------------------------

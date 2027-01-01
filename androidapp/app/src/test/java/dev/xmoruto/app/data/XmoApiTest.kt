@@ -502,6 +502,20 @@ class XmoApiTest {
     }
 
     @Test
+    fun queuesCreatorDeletionJob() = runBlocking {
+        enqueue(202, """{"id":33,"type":"delete-creator","status":"queued"}""")
+
+        val job = api.deleteCreatorWithVideos(7)
+        val request = takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/creators/7/delete-videos", request.path)
+        assertEquals("{}", request.body)
+        assertEquals(33L, job.id)
+        assertEquals("delete-creator", job.type)
+        assertTrue(job.isActive)
+    }
+
+    @Test
     fun uploadsVideoWithProgressAndDecodesResult() = runBlocking {
         enqueue(
             201,

@@ -1,7 +1,9 @@
 import type { AppConfig, MediaEnv } from "../config";
 import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
+import { deleteCreator, getCreator } from "../db/taxonomy";
 import type { Logger } from "../log";
+import { deleteCreatorImageFile } from "../media/creatorImages";
 import { evictHlsCache, getPrimaryFile } from "../media/hls";
 import { probeAndUpdate } from "../media/ingest";
 import { moveVideosToMisaka } from "../media/misaka";
@@ -11,6 +13,7 @@ import {
   videoSpriteReady,
   videoThumbReady,
 } from "../media/previews";
+import { deleteVideoPermanently } from "../media/trash";
 import { pruneDerived } from "../scanner/prune";
 import { runScan } from "../scanner/scan";
 import type { EventBus } from "./bus";
@@ -286,6 +289,45 @@ export function registerJobHandlers(deps: HandlerDeps): void {
 
   jobs.register("move-misaka", async (ctx, params) => {
     await moveVideosToMisaka({ db, config, log }, ctx, params?.videoIds);
+    bus.publish({ type: "library" });
+  });
+
+  jobs.register("delete-creator", async (ctx, params) => {
+    const creatorId = Number(params?.creatorId);
+    if (!Number.isInteger(creatorId) || creatorId <= 0) {
+      throw new Error("Invalid creator id");
+    }
+    const creator = getCreator(db, creatorId);
+    if (!creator) {
+      ctx.progress(1, "Creator already deleted");
+      return;
+    }
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT v.id, v.title FROM videos v
+         JOIN video_creators vc ON vc.video_id = v.id
+         WHERE vc.creator_id = ? ORDER BY v.id`,
+      )
+      .all(creatorId) as { id: number; title: string }[];
+    const total = rows.length;
+    let deleted = 0;
+    for (let index = 0; index < total; index++) {
+      ctx.throwIfAborted();
+      const row = rows[index]!;
+      ctx.progress(
+        total ? index / total : 0,
+        `Deleting videos ${index + 1}/${total} — ${row.title}`,
+      );
+      if (await deleteVideoPermanently(db, config, Number(row.id), log)) deleted++;
+    }
+    ctx.progress(total ? 0.95 : 0.5, "Deleting creator");
+    await deleteCreatorImageFile(config, creatorId, creator.imageKey);
+    deleteCreator(db, creatorId);
+    await pruneDerived(db, config.dataDir);
+    ctx.progress(
+      1,
+      `Deleted ${deleted} video${deleted === 1 ? "" : "s"} and creator ${creator.name}`,
+    );
     bus.publish({ type: "library" });
   });
 }

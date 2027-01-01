@@ -622,6 +622,87 @@ describe("xmo-ruto server (integration)", () => {
   });
 });
 
+describe("creator deletion job", () => {
+  let env: TestEnv;
+
+  const post = (pathname: string, body?: unknown) =>
+    env.json(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const patch = (pathname: string, body: unknown) =>
+    env.json(pathname, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    env = createTestEnv("xmo-delete-creator-");
+    await patch("/api/settings", { reviewNewFiles: false });
+    await post("/api/library/roots", { path: env.mediaDir, name: "Library" });
+    for (const [index, name] of ["Alpha.mp4", "Beta.mp4", "Gamma.mp4"].entries()) {
+      makeClip(path.join(env.mediaDir, name), {
+        seconds: 1,
+        frequency: 440 + index * 110,
+        container: "mp4",
+      });
+    }
+    await env.scan();
+  });
+
+  afterAll(async () => {
+    await env.cleanup();
+  });
+
+  it("deletes the creator, their videos and files through a job", async () => {
+    const findDetail = async (title: string): Promise<VideoDetail> => {
+      const page = await env.json<VideoListResult>("/api/videos");
+      const summary = page.videos.find((video) => video.title.includes(title));
+      expect(summary).toBeTruthy();
+      return env.json<VideoDetail>(`/api/videos/${summary!.id}`);
+    };
+    const alpha = await findDetail("Alpha");
+    const beta = await findDetail("Beta");
+    const gamma = await findDetail("Gamma");
+    const alphaPath = alpha.files[0]!.path;
+    const betaPath = beta.files[0]!.path;
+    const gammaPath = gamma.files[0]!.path;
+
+    const creator = await post("/api/creators", { name: "Deleter" });
+    const otherCreator = await post("/api/creators", { name: "Keep Me" });
+    await patch(`/api/videos/${alpha.id}`, { creatorIds: [creator.id] });
+    await patch(`/api/videos/${beta.id}`, { creatorIds: [creator.id, otherCreator.id] });
+    expect((await env.req(`/api/videos/${beta.id}`, { method: "DELETE" })).status).toBe(200);
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(beta.id)))).toBe(true);
+
+    const job = await post(`/api/creators/${creator.id}/delete-videos`);
+    expect(job.type).toBe("delete-creator");
+    expect(job.status).toBe("queued");
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(job.id)?.status).toBe("done");
+
+    expect(fs.existsSync(alphaPath)).toBe(false);
+    expect(fs.existsSync(betaPath)).toBe(false);
+    expect(fs.existsSync(gammaPath)).toBe(true);
+    expect(fs.existsSync(path.join(env.dataDir, "trash", String(beta.id)))).toBe(false);
+    expect((await env.req(`/api/videos/${alpha.id}`)).status).toBe(404);
+    expect((await env.req(`/api/videos/${beta.id}`)).status).toBe(404);
+    expect((await env.req(`/api/videos/${gamma.id}`)).status).toBe(200);
+    expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
+
+    const creators = await env.json<CreatorDto[]>("/api/creators");
+    expect(creators.some((item) => item.id === creator.id)).toBe(false);
+    expect(creators.some((item) => item.id === otherCreator.id)).toBe(true);
+
+    const missing = await env.req(`/api/creators/${creator.id}/delete-videos`, {
+      method: "POST",
+    });
+    expect(missing.status).toBe(404);
+  });
+});
+
 describe("filename mapping and review queue", () => {
   let env: TestEnv;
 

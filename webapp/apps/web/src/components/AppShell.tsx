@@ -47,6 +47,7 @@ const JOB_LABELS: Record<string, string> = {
   "sprites-backfill": "Rebuilding scrub previews",
   clean: "Cleaning caches",
   "move-misaka": "Moving to Misaka",
+  "delete-creator": "Deleting creator",
 };
 
 const EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";

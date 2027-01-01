@@ -3,7 +3,9 @@ import path from "node:path";
 import type { TrashItemDto } from "@xmo/shared";
 import { type AppConfig, dataPaths } from "../config";
 import { type Db, nowIso, transaction } from "../db/database";
+import { listRoots } from "../db/misc";
 import { deleteVideoRecord, hydrateVideos, toFileDto } from "../db/videos";
+import type { Logger } from "../log";
 import { isPathInside } from "../paths";
 
 interface TrashFileRow {
@@ -209,6 +211,53 @@ export async function restoreTrashedVideo(
     .rm(path.join(trashRoot, String(videoId)), { recursive: true, force: true })
     .catch(() => {});
   return "ok";
+}
+
+export async function deleteVideoPermanently(
+  db: Db,
+  config: AppConfig,
+  videoId: number,
+  log?: Logger,
+): Promise<boolean> {
+  const video = db.prepare("SELECT id FROM videos WHERE id = ?").get(videoId);
+  if (!video) return false;
+
+  const roots = listRoots(db).map((root) => root.path);
+  const trashRoot = dataPaths.trash(config.dataDir);
+  const files = db
+    .prepare("SELECT id, path, status, trash_path FROM files WHERE video_id = ?")
+    .all(videoId) as unknown as TrashFileRow[];
+  const errors: string[] = [];
+
+  for (const file of files) {
+    const targets: { path: string; bases: string[] }[] = [];
+    if (file.status === "present" && file.path) {
+      targets.push({ path: file.path, bases: roots });
+    }
+    if (file.trash_path) {
+      targets.push({ path: file.trash_path, bases: [trashRoot] });
+    }
+    for (const target of targets) {
+      if (!target.bases.some((base) => isPathInside(base, target.path))) {
+        log?.warn(`Skipped deleting file outside managed storage: ${target.path}`);
+        continue;
+      }
+      try {
+        await fs.promises.unlink(target.path);
+      } catch (error: any) {
+        if (error?.code === "ENOENT") continue;
+        errors.push(`${path.basename(target.path)}: ${error?.message ?? error}`);
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Could not delete ${errors.join("; ")}`);
+  }
+  await fs.promises
+    .rm(path.join(trashRoot, String(videoId)), { recursive: true, force: true })
+    .catch(() => {});
+  return deleteVideoRecord(db, videoId);
 }
 
 export async function deleteTrashedVideo(

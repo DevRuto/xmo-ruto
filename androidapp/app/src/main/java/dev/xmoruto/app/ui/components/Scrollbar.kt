@@ -34,21 +34,21 @@ import kotlin.math.roundToInt
 private fun ScrollbarCore(
     progress: Float,
     thumbFraction: Float,
-    onScrollByProgress: (Float) -> Unit,
+    onDragProgress: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var trackHeight by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
     val currentProgress by rememberUpdatedState(progress)
-    val currentOnScrollBy by rememberUpdatedState(onScrollByProgress)
+    val currentOnDragProgress by rememberUpdatedState(onDragProgress)
     val density = LocalDensity.current
 
     if (thumbFraction >= 0.999f) {
         return
     }
 
-    val thumbFractionClamped = thumbFraction.coerceIn(0.05f, 1f)
+    val thumbFractionClamped = thumbFraction.coerceIn(0.0001f, 1f)
     val minThumbPx = with(density) { 36.dp.toPx() }
     val thumbHeightPx = (trackHeight * thumbFractionClamped)
         .coerceAtLeast(minThumbPx)
@@ -64,20 +64,27 @@ private fun ScrollbarCore(
             .fillMaxHeight()
             .onSizeChanged { trackHeight = it.height }
             .pointerInput(trackHeight, thumbFractionClamped) {
+                var grabOffset = 0f
                 detectDragGestures(
                     onDragStart = { offset ->
-                        val target = ((offset.y - thumbHeightPx / 2f) / usablePx).coerceIn(0f, 1f)
-                        val delta = target - currentProgress
+                        val top = usablePx * currentProgress.coerceIn(0f, 1f)
+                        grabOffset = if (offset.y in top..(top + thumbHeightPx)) {
+                            offset.y - top
+                        } else {
+                            thumbHeightPx / 2f
+                        }
+                        val target = ((offset.y - grabOffset) / usablePx).coerceIn(0f, 1f)
                         dragging = true
                         dragProgress = target
-                        if (delta != 0f) currentOnScrollBy(delta)
+                        currentOnDragProgress(target)
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val next = (dragProgress + dragAmount.y / usablePx).coerceIn(0f, 1f)
-                        val delta = next - dragProgress
-                        dragProgress = next
-                        if (delta != 0f) currentOnScrollBy(delta)
+                        if (next != dragProgress) {
+                            dragProgress = next
+                            currentOnDragProgress(next)
+                        }
                     },
                     onDragEnd = { dragging = false },
                     onDragCancel = { dragging = false },
@@ -112,30 +119,40 @@ fun GridScrollbar(
     val layoutInfo = state.layoutInfo
     val total = layoutInfo.totalItemsCount
     val visible = layoutInfo.visibleItemsInfo
+    if (total == 0 || visible.isEmpty()) return
     val viewport = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-    val avgSize = if (visible.isEmpty()) 0f else visible.sumOf { it.size.height }.toFloat() / visible.size
-    val minTop = visible.minOfOrNull { it.offset.y }
-    val maxBottom = visible.maxOfOrNull { it.offset.y + it.size.height }
-    val maxIndex = visible.maxOfOrNull { it.index }
+    val columns = layoutInfo.maxSpan.coerceAtLeast(1)
+    val spacing = layoutInfo.mainAxisItemSpacing.coerceAtLeast(0)
+    val cardItems = if (columns > 1) visible.filter { it.span < columns } else visible
+    val sample = if (cardItems.isNotEmpty()) cardItems else visible
+    val avgSize = sample.sumOf { it.size.height }.toFloat() / sample.size
+    val avgRow = (avgSize + spacing).coerceAtLeast(1f)
+    val visibleRows = ((viewport + spacing) / avgRow).coerceAtLeast(1f)
+    val visibleItems = (visibleRows * columns).coerceAtMost(total.toFloat()).coerceAtLeast(1f)
+    val scrollableItems = (total - visibleItems).coerceAtLeast(0f)
+    val thumbFraction = if (scrollableItems <= 0f) 1f else (visibleItems / total).coerceIn(0f, 1f)
 
-    val scrollPos = if (minTop == null) 0f else (layoutInfo.viewportStartOffset - minTop).toFloat().coerceAtLeast(0f)
-    val contentHeight = if (maxBottom == null || maxIndex == null) {
+    val firstIndex = state.firstVisibleItemIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+    val firstItem = visible.firstOrNull { it.index == firstIndex }
+    val firstSize = (firstItem?.size?.height ?: avgSize.roundToInt()).coerceAtLeast(1)
+    val inItem = if (firstItem == null) {
         0f
     } else {
-        scrollPos + (maxBottom - layoutInfo.viewportStartOffset).toFloat() + avgSize * (total - 1 - maxIndex)
+        (state.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
     }
-    val scrollable = (contentHeight - viewport.toFloat()).coerceAtLeast(0f)
-    val thumbFraction = if (total == 0 || contentHeight <= viewport || scrollable <= 0f) {
-        1f
-    } else {
-        (viewport / contentHeight).coerceIn(0.05f, 1f)
-    }
-    val progress = if (scrollable <= 0f) 0f else (scrollPos / scrollable).coerceIn(0f, 1f)
+    val virtualPos = firstIndex + inItem * columns
+    val progress = if (scrollableItems <= 0f) 0f else (virtualPos / scrollableItems).coerceIn(0f, 1f)
 
     ScrollbarCore(
         progress = progress,
         thumbFraction = thumbFraction,
-        onScrollByProgress = { delta -> state.dispatchRawDelta(delta * scrollable) },
+        onDragProgress = { target ->
+            val targetVirtual = target * scrollableItems
+            val index = targetVirtual.toInt().coerceIn(0, total - 1)
+            val fraction = (targetVirtual - index).coerceIn(0f, 1f)
+            val offset = (fraction / columns * avgSize).roundToInt()
+            state.requestScrollToItem(index, offset)
+        },
         modifier = modifier,
     )
 }
@@ -148,30 +165,38 @@ fun ListScrollbar(
     val layoutInfo = state.layoutInfo
     val total = layoutInfo.totalItemsCount
     val visible = layoutInfo.visibleItemsInfo
+    if (total == 0 || visible.isEmpty()) return
     val viewport = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-    val avgSize = if (visible.isEmpty()) 0f else visible.sumOf { it.size }.toFloat() / visible.size
-    val minTop = visible.minOfOrNull { it.offset }
-    val maxBottom = visible.maxOfOrNull { it.offset + it.size }
-    val maxIndex = visible.maxOfOrNull { it.index }
+    val spacing = layoutInfo.mainAxisItemSpacing.coerceAtLeast(0)
+    val avgSize = visible.sumOf { it.size }.toFloat() / visible.size
+    val avgRow = (avgSize + spacing).coerceAtLeast(1f)
+    val visibleItems = ((viewport + spacing) / avgRow)
+        .coerceAtLeast(1f)
+        .coerceAtMost(total.toFloat())
+    val scrollableItems = (total - visibleItems).coerceAtLeast(0f)
+    val thumbFraction = if (scrollableItems <= 0f) 1f else (visibleItems / total).coerceIn(0f, 1f)
 
-    val scrollPos = if (minTop == null) 0f else (layoutInfo.viewportStartOffset - minTop).toFloat().coerceAtLeast(0f)
-    val contentHeight = if (maxBottom == null || maxIndex == null) {
+    val firstIndex = state.firstVisibleItemIndex.coerceIn(0, (total - 1).coerceAtLeast(0))
+    val firstItem = visible.firstOrNull { it.index == firstIndex }
+    val firstSize = (firstItem?.size ?: avgSize.roundToInt()).coerceAtLeast(1)
+    val inItem = if (firstItem == null) {
         0f
     } else {
-        scrollPos + (maxBottom - layoutInfo.viewportStartOffset).toFloat() + avgSize * (total - 1 - maxIndex)
+        (state.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
     }
-    val scrollable = (contentHeight - viewport.toFloat()).coerceAtLeast(0f)
-    val thumbFraction = if (total == 0 || contentHeight <= viewport || scrollable <= 0f) {
-        1f
-    } else {
-        (viewport / contentHeight).coerceIn(0.05f, 1f)
-    }
-    val progress = if (scrollable <= 0f) 0f else (scrollPos / scrollable).coerceIn(0f, 1f)
+    val virtualPos = firstIndex + inItem
+    val progress = if (scrollableItems <= 0f) 0f else (virtualPos / scrollableItems).coerceIn(0f, 1f)
 
     ScrollbarCore(
         progress = progress,
         thumbFraction = thumbFraction,
-        onScrollByProgress = { delta -> state.dispatchRawDelta(delta * scrollable) },
+        onDragProgress = { target ->
+            val targetVirtual = target * scrollableItems
+            val index = targetVirtual.toInt().coerceIn(0, total - 1)
+            val fraction = (targetVirtual - index).coerceIn(0f, 1f)
+            val offset = (fraction * avgSize).roundToInt()
+            state.requestScrollToItem(index, offset)
+        },
         modifier = modifier,
     )
 }

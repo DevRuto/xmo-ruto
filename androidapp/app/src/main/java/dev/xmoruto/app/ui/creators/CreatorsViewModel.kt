@@ -237,30 +237,14 @@ class CreatorDetailViewModel(
 
     fun deleteCreatorAndVideos(onDeleted: () -> Unit) {
         if (_state.value.deleting) return
-        _state.update { it.copy(deleting = true, deleteProgress = "Loading videos…", deleteError = null) }
+        _state.update { it.copy(deleting = true, deleteProgress = "Queuing delete…", deleteError = null) }
         viewModelScope.launch {
             try {
-                val videoIds = collectCreatorVideoIds()
-                val trashedIds = api.trash()
-                    .filter { item -> item.creators.any { it.id == creatorId } }
-                    .map { it.id }
-                val total = videoIds.size + trashedIds.size
-                var done = 0
-                for (id in trashedIds) {
-                    _state.update { it.copy(deleteProgress = "Deleting ${done + 1} of $total…") }
-                    api.deleteTrashVideo(id)
-                    done++
+                val job = api.deleteCreatorWithVideos(creatorId)
+                if (waitForDeleteJob(job.id)) {
+                    _state.update { it.copy(deleting = false, deleteProgress = null, deleteError = null) }
+                    onDeleted()
                 }
-                for (id in videoIds) {
-                    _state.update { it.copy(deleteProgress = "Deleting ${done + 1} of $total…") }
-                    api.trashVideo(id)
-                    api.deleteTrashVideo(id)
-                    done++
-                }
-                _state.update { it.copy(deleteProgress = "Deleting creator…") }
-                api.deleteCreator(creatorId)
-                _state.update { it.copy(deleting = false, deleteProgress = null, deleteError = null) }
-                onDeleted()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -271,22 +255,46 @@ class CreatorDetailViewModel(
         }
     }
 
-    private suspend fun collectCreatorVideoIds(): List<Long> {
-        val ids = mutableListOf<Long>()
-        var offset = 0
-        while (true) {
-            val page = api.videos(
-                VideoFilter(
-                    creators = listOf(creatorId),
-                    limit = 200,
-                    offset = offset,
-                ),
-            )
-            ids += page.videos.map { it.id }
-            offset += page.videos.size
-            if (page.videos.isEmpty() || offset >= page.total) break
+    private suspend fun waitForDeleteJob(jobId: Long): Boolean {
+        repeat(600) {
+            delay(1500)
+            val job = try {
+                api.job(jobId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(deleting = false, deleteProgress = null, deleteError = errorText(error))
+                }
+                return false
+            }
+            when (job.status) {
+                "done" -> return true
+                "error", "cancelled" -> {
+                    val message = job.error
+                        ?: if (job.status == "cancelled") "Delete cancelled" else "Delete failed"
+                    _state.update {
+                        it.copy(deleting = false, deleteProgress = null, deleteError = message)
+                    }
+                    return false
+                }
+                else -> {
+                    val pct = (job.progress.coerceIn(0.0, 1.0) * 100).toInt()
+                    val label = job.message.ifBlank { "Deleting creator" }
+                    _state.update {
+                        it.copy(deleteProgress = "$label ($pct%)")
+                    }
+                }
+            }
         }
-        return ids.distinct()
+        _state.update {
+            it.copy(
+                deleting = false,
+                deleteProgress = null,
+                deleteError = "Delete is still running on the server. Check Settings → Jobs.",
+            )
+        }
+        return false
     }
 
     fun moveToMisaka() {

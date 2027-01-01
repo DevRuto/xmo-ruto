@@ -146,7 +146,7 @@ All endpoints are JSON under `/api`; errors are `{ "error": "message" }`. Every 
 | Trash | `GET /api/trash`, `POST /api/trash/:id/restore`, `DELETE /api/trash/:id` (delete forever) |
 | Markers | `POST /api/videos/:id/markers`, `PATCH/DELETE /api/markers/:id` |
 | Tags | `GET/POST /api/tags`, `PATCH /api/tags/:id` (fields or `mergeIntoId`), `DELETE /api/tags/:id` |
-| Creators | `GET/POST /api/creators`, `PATCH/DELETE /api/creators/:id` |
+| Creators | `GET/POST /api/creators`, `PATCH/DELETE /api/creators/:id`, `POST /api/creators/:id/delete-videos` (queues `delete-creator` job: permanently deletes the creator, their videos/files and trashed entries) |
 | Collections | `GET/POST /api/collections`, `GET/PATCH/DELETE /api/collections/:id`, `POST /api/collections/:id/videos`, `DELETE /api/collections/:id/videos/:videoId`, `PATCH /api/collections/:id/order` |
 | Saved filters | `GET/POST /api/saved-filters`, `PATCH/DELETE /api/saved-filters/:id` |
 | Media | `GET /api/media/thumbs/:videoId`, `GET /api/media/sprites/:videoId/:sheet`, `GET /api/media/files/:fileId/stream` (Range), `GET /api/media/videos/:videoId/hls/index.m3u8`, `GET /api/media/videos/:videoId/hls/seg-00000.ts` |

@@ -672,5 +672,7 @@ private fun jobLabel(type: String): String = when (type) {
     "thumbs-backfill" -> "Thumbnails"
     "sprites-backfill" -> "Scrub previews"
     "clean" -> "Clean cache"
+    "move-misaka" -> "Move to Misaka"
+    "delete-creator" -> "Delete creator and videos"
     else -> type
 }
