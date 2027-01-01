@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import type { AppContext } from "../bootstrap";
-import { deleteTrashedVideo, listTrash, restoreTrashedVideo } from "../media/trash";
+import { listTrash, restoreTrashedVideo } from "../media/trash";
 import { conflict, idParam, notFound } from "./helpers";
 
 export function registerTrashRoutes(app: Hono, ctx: AppContext): void {
@@ -17,12 +17,13 @@ export function registerTrashRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ ok: true });
   });
 
-  app.delete("/api/trash/:id", async (c) => {
+  app.delete("/api/trash/:id", (c) => {
     const id = idParam(c);
-    if (!(await deleteTrashedVideo(ctx.db, ctx.config, id))) {
-      throw notFound("Trashed video not found");
-    }
-    ctx.bus.publish({ type: "library" });
-    return c.json({ ok: true });
+    const video = ctx.db
+      .prepare("SELECT id FROM videos WHERE id = ? AND deleted_at IS NOT NULL")
+      .get(id);
+    if (!video) throw notFound("Trashed video not found");
+    const job = ctx.jobs.enqueue("delete-video", { videoId: id });
+    return c.json(job, 202);
   });
 }

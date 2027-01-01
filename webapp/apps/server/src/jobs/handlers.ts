@@ -13,7 +13,7 @@ import {
   videoSpriteReady,
   videoThumbReady,
 } from "../media/previews";
-import { deleteVideoPermanently } from "../media/trash";
+import { deleteVideoPermanently, trashVideo } from "../media/trash";
 import { pruneDerived } from "../scanner/prune";
 import { runScan } from "../scanner/scan";
 import type { EventBus } from "./bus";
@@ -292,6 +292,49 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     bus.publish({ type: "library" });
   });
 
+  jobs.register("trash-video", async (ctx, params) => {
+    const videoId = Number(params?.videoId);
+    if (!Number.isInteger(videoId) || videoId <= 0) {
+      throw new Error("Invalid video id");
+    }
+    const row = db
+      .prepare("SELECT id, title FROM videos WHERE id = ? AND deleted_at IS NULL")
+      .get(videoId) as { id: number; title: string } | undefined;
+    if (!row) {
+      ctx.progress(1, "Video already flagged for deletion");
+      return;
+    }
+    ctx.progress(0.1, `Flagging “${row.title}” for deletion`);
+    ctx.throwIfAborted();
+    await trashVideo(db, videoId);
+    ctx.progress(1, `Flagged “${row.title}” for deletion`);
+    bus.publish({ type: "library" });
+  });
+
+  jobs.register("delete-video", async (ctx, params) => {
+    const videoId = Number(params?.videoId);
+    if (!Number.isInteger(videoId) || videoId <= 0) {
+      throw new Error("Invalid video id");
+    }
+    const row = db.prepare("SELECT id, title, deleted_at FROM videos WHERE id = ?").get(videoId) as
+      | { id: number; title: string; deleted_at: string | null }
+      | undefined;
+    if (!row) {
+      ctx.progress(1, "Video already deleted");
+      return;
+    }
+    if (row.deleted_at === null) {
+      ctx.progress(1, "Video was restored; delete cancelled");
+      return;
+    }
+    ctx.progress(0.1, `Deleting “${row.title}”`);
+    ctx.throwIfAborted();
+    await deleteVideoPermanently(db, config, videoId, log);
+    await pruneDerived(db, config.dataDir);
+    ctx.progress(1, `Deleted “${row.title}”`);
+    bus.publish({ type: "library" });
+  });
+
   jobs.register("delete-creator", async (ctx, params) => {
     const creatorId = Number(params?.creatorId);
     if (!Number.isInteger(creatorId) || creatorId <= 0) {
@@ -300,6 +343,16 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     const creator = getCreator(db, creatorId);
     if (!creator) {
       ctx.progress(1, "Creator already deleted");
+      return;
+    }
+    if (params?.deleteVideos === false) {
+      ctx.progress(0.5, `Deleting creator ${creator.name}`);
+      ctx.throwIfAborted();
+      await deleteCreatorImageFile(config, creatorId, creator.imageKey);
+      deleteCreator(db, creatorId);
+      await pruneDerived(db, config.dataDir);
+      ctx.progress(1, `Deleted creator ${creator.name}`);
+      bus.publish({ type: "library" });
       return;
     }
     const rows = db

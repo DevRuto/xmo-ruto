@@ -444,6 +444,24 @@ fun VideoScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                     )
+                    state.deleteProgress?.let { progress ->
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = Amber,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = progress,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberLight,
+                            )
+                        }
+                    }
                     state.actionError?.let { message ->
                         Spacer(Modifier.height(10.dp))
                         ErrorBanner(message = message)

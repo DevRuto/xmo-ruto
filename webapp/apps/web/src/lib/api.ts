@@ -145,12 +145,11 @@ export const api = {
   video: (id: number) => request<VideoDetail>(`/api/videos/${id}`),
   patchVideo: (id: number, patch: VideoPatchBody) =>
     request<VideoDetail>(`/api/videos/${id}`, jsonInit("PATCH", patch)),
-  deleteVideo: (id: number) => request<{ ok: boolean }>(`/api/videos/${id}`, { method: "DELETE" }),
+  deleteVideo: (id: number) => request<JobDto>(`/api/videos/${id}`, { method: "DELETE" }),
   trash: () => request<TrashItemDto[]>("/api/trash"),
   restoreTrashVideo: (id: number) =>
     request<{ ok: boolean }>(`/api/trash/${id}/restore`, { method: "POST" }),
-  deleteTrashVideo: (id: number) =>
-    request<{ ok: boolean }>(`/api/trash/${id}`, { method: "DELETE" }),
+  deleteTrashVideo: (id: number) => request<JobDto>(`/api/trash/${id}`, { method: "DELETE" }),
   bulk: (body: BulkBody) =>
     request<{ updated: number }>("/api/videos/bulk", jsonInit("POST", body)),
   progress: (id: number, body: { positionMs: number; completed?: boolean }) =>
@@ -192,8 +191,7 @@ export const api = {
     request<CreatorDto>("/api/creators", jsonInit("POST", body)),
   patchCreator: (id: number, body: { name?: string; description?: string; rating?: number }) =>
     request<CreatorDto>(`/api/creators/${id}`, jsonInit("PATCH", body)),
-  deleteCreator: (id: number) =>
-    request<{ ok: boolean }>(`/api/creators/${id}`, { method: "DELETE" }),
+  deleteCreator: (id: number) => request<JobDto>(`/api/creators/${id}`, { method: "DELETE" }),
   uploadCreatorImage: (id: number, image: Blob, filename = "image") => {
     const form = new FormData();
     form.append("image", image, filename);

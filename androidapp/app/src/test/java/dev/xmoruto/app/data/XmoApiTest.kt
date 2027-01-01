@@ -430,9 +430,9 @@ class XmoApiTest {
             ]
             """.trimIndent(),
         )
+        enqueue(200, """{"id":40,"type":"trash-video","status":"queued"}""")
         enqueue(200, """{"ok":true}""")
-        enqueue(200, """{"ok":true}""")
-        enqueue(200, """{"ok":true}""")
+        enqueue(200, """{"id":41,"type":"delete-video","status":"queued"}""")
 
         val items = api.trash()
         assertEquals("/api/trash", takeRequest().path)
@@ -441,20 +441,24 @@ class XmoApiTest {
         assertEquals("2026-12-31T10:00:00.000Z", items.single().deletedAt)
         assertEquals("trashed", items.single().files.single().status)
 
-        api.trashVideo(4)
+        val trashJob = api.trashVideo(4)
         val trashRequest = takeRequest()
         assertEquals("DELETE", trashRequest.method)
         assertEquals("/api/videos/4", trashRequest.path)
+        assertEquals(40L, trashJob.id)
+        assertEquals("trash-video", trashJob.type)
 
         api.restoreTrashVideo(4)
         val restoreRequest = takeRequest()
         assertEquals("POST", restoreRequest.method)
         assertEquals("/api/trash/4/restore", restoreRequest.path)
 
-        api.deleteTrashVideo(4)
+        val deleteJob = api.deleteTrashVideo(4)
         val deleteRequest = takeRequest()
         assertEquals("DELETE", deleteRequest.method)
         assertEquals("/api/trash/4", deleteRequest.path)
+        assertEquals(41L, deleteJob.id)
+        assertEquals("delete-video", deleteJob.type)
     }
 
     @Test
@@ -492,13 +496,15 @@ class XmoApiTest {
 
     @Test
     fun deletesCreator() = runBlocking {
-        enqueue(200, """{"ok":true}""")
+        enqueue(202, """{"id":32,"type":"delete-creator","status":"queued"}""")
 
         val result = api.deleteCreator(7)
         val request = takeRequest()
         assertEquals("DELETE", request.method)
         assertEquals("/api/creators/7", request.path)
-        assertTrue(result.ok)
+        assertEquals(32L, result.id)
+        assertEquals("delete-creator", result.type)
+        assertTrue(result.isActive)
     }
 
     @Test

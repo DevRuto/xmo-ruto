@@ -111,6 +111,7 @@ export function CreatorPage() {
     try {
       await api.deleteCreator(creator.id);
       invalidate();
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
       void navigate({ to: "/creators" });
     } catch (err) {
       setActionError(errorMessage(err));

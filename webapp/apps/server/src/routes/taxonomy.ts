@@ -8,7 +8,6 @@ import {
   createSavedFilter,
   createTag,
   deleteCollection,
-  deleteCreator,
   deleteSavedFilter,
   deleteTag,
   getCollection,
@@ -267,19 +266,17 @@ export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
     return c.json(getCreator(ctx.db, id));
   });
 
-  app.delete("/api/creators/:id", async (c) => {
+  app.delete("/api/creators/:id", (c) => {
     const id = idParam(c);
-    const current = getCreator(ctx.db, id);
-    if (!current || !deleteCreator(ctx.db, id)) throw notFound("Creator not found");
-    await deleteCreatorImageFile(ctx.config, id, current.imageKey);
-    ctx.bus.publish({ type: "library" });
-    return c.json({ ok: true });
+    if (!getCreator(ctx.db, id)) throw notFound("Creator not found");
+    const job = ctx.jobs.enqueue("delete-creator", { creatorId: id, deleteVideos: false });
+    return c.json(job, 202);
   });
 
   app.post("/api/creators/:id/delete-videos", (c) => {
     const id = idParam(c);
     if (!getCreator(ctx.db, id)) throw notFound("Creator not found");
-    const job = ctx.jobs.enqueue("delete-creator", { creatorId: id });
+    const job = ctx.jobs.enqueue("delete-creator", { creatorId: id, deleteVideos: true });
     return c.json(job, 202);
   });
 

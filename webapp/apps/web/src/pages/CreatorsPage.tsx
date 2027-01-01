@@ -263,6 +263,7 @@ export function CreatorsPage() {
     try {
       await api.deleteCreator(deleting.id);
       refresh();
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
       setDeleting(null);
     } catch (err) {
       setError(errorMessage(err));

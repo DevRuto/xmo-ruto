@@ -23,7 +23,6 @@ import {
 } from "../db/videos";
 import { quickHash } from "../media/hash";
 import { buildPlaybackInfo } from "../media/hls";
-import { trashVideo } from "../media/trash";
 import { isPathInside, normalizeRootPath } from "../paths";
 import {
   badRequest,
@@ -207,11 +206,14 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     return c.json(requireVideo(ctx, videoId));
   });
 
-  app.delete("/api/videos/:id", async (c) => {
+  app.delete("/api/videos/:id", (c) => {
     const id = idParam(c);
-    if (!(await trashVideo(ctx.db, id))) throw notFound("Video not found");
-    ctx.bus.publish({ type: "library" });
-    return c.json({ ok: true });
+    const video = ctx.db
+      .prepare("SELECT id FROM videos WHERE id = ? AND deleted_at IS NULL")
+      .get(id);
+    if (!video) throw notFound("Video not found");
+    const job = ctx.jobs.enqueue("trash-video", { videoId: id });
+    return c.json(job, 202);
   });
 
   app.post("/api/videos/:id/progress", async (c) => {

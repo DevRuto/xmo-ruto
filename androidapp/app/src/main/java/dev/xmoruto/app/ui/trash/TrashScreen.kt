@@ -157,6 +157,7 @@ fun TrashScreen(
                         item = item,
                         baseUrl = baseUrl,
                         busyAction = if (state.busyId == item.id) state.busyAction else null,
+                        progress = if (state.busyId == item.id) state.deleteProgress else null,
                         anyBusy = state.busyId != null,
                         onRestore = { onRestore(item.id) },
                         onDelete = { pendingDelete = item },
@@ -207,6 +208,7 @@ private fun TrashCard(
     item: TrashItemDto,
     baseUrl: String,
     busyAction: String?,
+    progress: String?,
     anyBusy: Boolean,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
@@ -261,6 +263,10 @@ private fun TrashCard(
                 }
                 Spacer(Modifier.height(4.dp))
                 MonoLabel(text = meta, color = TextFaint)
+                if (progress != null) {
+                    Spacer(Modifier.height(4.dp))
+                    MonoLabel(text = progress, color = AmberSoft)
+                }
                 if (primaryFile != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(

@@ -224,6 +224,7 @@ export function VideoPage() {
     try {
       await api.deleteVideo(id);
       invalidate();
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
       void navigate({ to: "/library" });
     } catch (err) {
       setError(errorMessage(err));

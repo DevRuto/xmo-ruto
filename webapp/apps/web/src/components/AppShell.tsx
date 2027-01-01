@@ -47,6 +47,8 @@ const JOB_LABELS: Record<string, string> = {
   "sprites-backfill": "Rebuilding scrub previews",
   clean: "Cleaning caches",
   "move-misaka": "Moving to Misaka",
+  "trash-video": "Flagging video for deletion",
+  "delete-video": "Deleting video",
   "delete-creator": "Deleting creator",
 };
 

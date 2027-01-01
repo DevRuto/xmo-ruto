@@ -33,6 +33,7 @@ const LIBRARY_KEYS = [
   "similar",
   "stats",
   "pending",
+  "trash",
   "misaka",
 ];
 

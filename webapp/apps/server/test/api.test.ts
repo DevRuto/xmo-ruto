@@ -540,7 +540,9 @@ describe("xmo-ruto server (integration)", () => {
     expect(fs.readdirSync(imageDir)).toEqual([]);
     const missing = await env.req(`/api/media/creators/${creator.id}/image`);
     expect(missing.status).toBe(404);
-    await del(`/api/creators/${creator.id}`);
+    const deleteJob = await del(`/api/creators/${creator.id}`);
+    expect(deleteJob.type).toBe("delete-creator");
+    await env.ctx.jobs.idle();
   });
 
   it("rescanning without changes does not duplicate or re-report files", async () => {
@@ -581,8 +583,10 @@ describe("xmo-ruto server (integration)", () => {
     expect((await env.json<JobDto>(`/api/jobs/${thumbJob.id}`)).status).toBe("done");
 
     const originalPath = path.join(env.mediaDir, "sub", "holiday clip.mp4");
-    const res = await env.req(`/api/videos/${other.id}`, { method: "DELETE" });
-    expect(res.status).toBe(200);
+    const res = await env.json<JobDto>(`/api/videos/${other.id}`, { method: "DELETE" });
+    expect(res.type).toBe("trash-video");
+    expect(res.status).toBe("queued");
+    await env.ctx.jobs.idle();
     expect(fs.existsSync(originalPath)).toBe(true);
 
     const trash = await env.json<TrashItemDto[]>("/api/trash");
@@ -607,9 +611,13 @@ describe("xmo-ruto server (integration)", () => {
     expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
     expect((await env.req(`/api/videos/${other.id}`)).status).toBe(200);
 
-    expect((await env.req(`/api/videos/${other.id}`, { method: "DELETE" })).status).toBe(200);
+    const trashAgain = await env.json<JobDto>(`/api/videos/${other.id}`, { method: "DELETE" });
+    expect(trashAgain.type).toBe("trash-video");
+    await env.ctx.jobs.idle();
     const permanent = await del(`/api/trash/${other.id}`);
-    expect(permanent.ok).toBe(true);
+    expect(permanent.type).toBe("delete-video");
+    expect(permanent.status).toBe("queued");
+    await env.ctx.jobs.idle();
     expect(fs.existsSync(originalPath)).toBe(false);
     expect(fs.existsSync(path.join(env.dataDir, "trash", String(other.id)))).toBe(false);
     expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
@@ -674,7 +682,9 @@ describe("creator deletion job", () => {
     const otherCreator = await post("/api/creators", { name: "Keep Me" });
     await patch(`/api/videos/${alpha.id}`, { creatorIds: [creator.id] });
     await patch(`/api/videos/${beta.id}`, { creatorIds: [creator.id, otherCreator.id] });
-    expect((await env.req(`/api/videos/${beta.id}`, { method: "DELETE" })).status).toBe(200);
+    const trashJob = await env.json<JobDto>(`/api/videos/${beta.id}`, { method: "DELETE" });
+    expect(trashJob.type).toBe("trash-video");
+    await env.ctx.jobs.idle();
     expect(fs.existsSync(betaPath)).toBe(true);
     expect(fs.existsSync(path.join(env.dataDir, "trash", String(beta.id)))).toBe(false);
 
@@ -701,6 +711,27 @@ describe("creator deletion job", () => {
       method: "POST",
     });
     expect(missing.status).toBe(404);
+  });
+
+  it("deletes a creator record without touching videos through a job", async () => {
+    const page = await env.json<VideoListResult>("/api/videos");
+    const summary = page.videos.find((video) => video.title.includes("Gamma"));
+    expect(summary).toBeTruthy();
+    const video = await env.json<VideoDetail>(`/api/videos/${summary!.id}`);
+    const videoPath = video.files[0]!.path;
+    const creator = await post("/api/creators", { name: "Creator Only" });
+    await patch(`/api/videos/${video.id}`, { creatorIds: [creator.id] });
+
+    const job = await env.json<JobDto>(`/api/creators/${creator.id}`, { method: "DELETE" });
+    expect(job.type).toBe("delete-creator");
+    expect(job.status).toBe("queued");
+    await env.ctx.jobs.idle();
+    expect(env.ctx.jobs.get(job.id)?.status).toBe("done");
+
+    const creators = await env.json<CreatorDto[]>("/api/creators");
+    expect(creators.some((item) => item.id === creator.id)).toBe(false);
+    expect(fs.existsSync(videoPath)).toBe(true);
+    expect((await env.req(`/api/videos/${video.id}`)).status).toBe(200);
   });
 });
 

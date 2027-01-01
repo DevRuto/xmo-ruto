@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { TrashItemDto } from "@xmo/shared";
 import { AlertTriangle, Film, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -95,6 +96,7 @@ function TrashRow({
 }
 
 export function TrashPage() {
+  const qc = useQueryClient();
   const invalidate = useInvalidateLibrary();
   const { data: items = [], isLoading } = useTrash();
   const [busy, setBusy] = useState<{ id: number; action: string } | null>(null);
@@ -123,6 +125,7 @@ export function TrashPage() {
       await api.deleteTrashVideo(item.id);
       setDeleting(null);
       invalidate();
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
     } catch (err) {
       setError(errorMessage(err));
     } finally {

@@ -28,6 +28,7 @@ data class VideoUiState(
     val actionError: String? = null,
     val saving: Boolean = false,
     val deleting: Boolean = false,
+    val deleteProgress: String? = null,
     val misakaConfigured: Boolean = false,
     val movingToMisaka: Boolean = false,
     val misakaNotice: String? = null,
@@ -190,7 +191,7 @@ class VideoViewModel(
     }
 
     fun dismissActionError() {
-        _state.update { it.copy(actionError = null) }
+        _state.update { it.copy(actionError = null, deleteProgress = null) }
     }
 
     fun toggleFavorite() {
@@ -226,18 +227,62 @@ class VideoViewModel(
 
     fun moveToTrash(onMoved: () -> Unit) {
         if (_state.value.deleting) return
-        _state.update { it.copy(deleting = true, actionError = null) }
+        _state.update { it.copy(deleting = true, deleteProgress = "Queuing delete…", actionError = null) }
         viewModelScope.launch {
             try {
-                api.trashVideo(videoId)
-                _state.update { it.copy(deleting = false) }
-                onMoved()
+                val job = api.trashVideo(videoId)
+                if (waitForDeleteJob(job.id)) {
+                    _state.update { it.copy(deleting = false, deleteProgress = null) }
+                    onMoved()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update { it.copy(deleting = false, actionError = errorText(error)) }
+                _state.update {
+                    it.copy(deleting = false, deleteProgress = null, actionError = errorText(error))
+                }
             }
         }
+    }
+
+    private suspend fun waitForDeleteJob(jobId: Long): Boolean {
+        repeat(600) {
+            delay(1500)
+            val job = try {
+                api.job(jobId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(deleting = false, deleteProgress = null, actionError = errorText(error))
+                }
+                return false
+            }
+            when (job.status) {
+                "done" -> return true
+                "error", "cancelled" -> {
+                    val message = job.error
+                        ?: if (job.status == "cancelled") "Delete cancelled" else "Delete failed"
+                    _state.update {
+                        it.copy(deleting = false, deleteProgress = null, actionError = message)
+                    }
+                    return false
+                }
+                else -> {
+                    val pct = (job.progress.coerceIn(0.0, 1.0) * 100).toInt()
+                    val label = job.message.ifBlank { "Flagging for deletion" }
+                    _state.update { it.copy(deleteProgress = "$label ($pct%)") }
+                }
+            }
+        }
+        _state.update {
+            it.copy(
+                deleting = false,
+                deleteProgress = null,
+                actionError = "Delete is still running on the server. Check Settings → Jobs.",
+            )
+        }
+        return false
     }
 
     fun markPlayed() {

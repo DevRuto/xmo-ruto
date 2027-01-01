@@ -119,10 +119,10 @@ class XmoApi(
         send("POST", "/api/creators/$id/move-to-misaka", "{}")
     suspend fun job(id: Long): JobDto = get("/api/jobs/$id")
 
-    suspend fun trashVideo(id: Long): OkResponse = send("DELETE", "/api/videos/$id")
+    suspend fun trashVideo(id: Long): JobDto = send("DELETE", "/api/videos/$id")
     suspend fun trash(): List<TrashItemDto> = get("/api/trash")
     suspend fun restoreTrashVideo(id: Long): OkResponse = send("POST", "/api/trash/$id/restore", "{}")
-    suspend fun deleteTrashVideo(id: Long): OkResponse = send("DELETE", "/api/trash/$id")
+    suspend fun deleteTrashVideo(id: Long): JobDto = send("DELETE", "/api/trash/$id")
 
     suspend fun progress(id: Long, positionMs: Long, completed: Boolean? = null): VideoDetail =
         send("POST", "/api/videos/$id/progress", json.encodeToString(ProgressBody(positionMs, completed)))
@@ -133,7 +133,7 @@ class XmoApi(
     suspend fun creators(): List<CreatorDto> = get("/api/creators")
     suspend fun rateCreator(id: Long, rating: Int): CreatorDto =
         send("PATCH", "/api/creators/$id", json.encodeToString(CreatorRatingBody(rating)))
-    suspend fun deleteCreator(id: Long): OkResponse = send("DELETE", "/api/creators/$id")
+    suspend fun deleteCreator(id: Long): JobDto = send("DELETE", "/api/creators/$id")
     suspend fun deleteCreatorWithVideos(id: Long): JobDto =
         send("POST", "/api/creators/$id/delete-videos", "{}")
     suspend fun collections(): List<CollectionDto> = get("/api/collections")
