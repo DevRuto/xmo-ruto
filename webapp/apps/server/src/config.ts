@@ -11,6 +11,7 @@ export interface AppConfig {
   webDir: string;
   initialUser: { username: string; password: string } | null;
   jobConcurrency: number;
+  misakaConcurrency: number;
   misakaDir: string | null;
 }
 
@@ -47,6 +48,7 @@ export function loadConfig(
   const dataDir = path.resolve(cwd, env.XMO_DATA_DIR || path.join(projectRoot, "data"));
   const rawPort = Number(env.XMO_PORT || DEFAULT_PORT);
   const rawConcurrency = Number(env.XMO_JOB_CONCURRENCY || 2);
+  const rawMisakaConcurrency = Number(env.XMO_MISAKA_CONCURRENCY || 5);
   const authUser = (env.XMO_AUTH_USER ?? "").trim().slice(0, 64) || "admin";
   const authPassword = (env.XMO_AUTH_PASSWORD ?? "").slice(0, 200) || "ruto";
   const misakaRaw = (env.XMO_MISAKA_DIR ?? "").trim();
@@ -62,6 +64,10 @@ export function loadConfig(
       Number.isFinite(rawConcurrency) && rawConcurrency >= 1
         ? Math.min(16, Math.floor(rawConcurrency))
         : 2,
+    misakaConcurrency:
+      Number.isFinite(rawMisakaConcurrency) && rawMisakaConcurrency >= 1
+        ? Math.min(16, Math.floor(rawMisakaConcurrency))
+        : 5,
     misakaDir: misakaRaw ? path.resolve(cwd, misakaRaw) : null,
   };
 }

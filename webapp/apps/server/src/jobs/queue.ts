@@ -22,6 +22,7 @@ export type JobHandler = (ctx: JobContext, params: any) => Promise<void>;
 
 export interface JobQueueOptions {
   concurrency?: number;
+  typeConcurrency?: Record<string, number>;
 }
 
 export class JobQueue {
@@ -29,6 +30,7 @@ export class JobQueue {
   private queue: { id: number; type: string; params: any }[] = [];
   private running = new Map<number, { type: string; controller: AbortController }>();
   private concurrency: number;
+  private typeConcurrency = new Map<string, number>();
   private idleWaiters: (() => void)[] = [];
 
   constructor(
@@ -39,6 +41,12 @@ export class JobQueue {
   ) {
     const requested = Math.floor(options.concurrency ?? 2);
     this.concurrency = Math.max(1, Math.min(16, Number.isFinite(requested) ? requested : 2));
+    for (const [type, limit] of Object.entries(options.typeConcurrency ?? {})) {
+      const parsed = Math.floor(limit);
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        this.typeConcurrency.set(type, Math.min(16, parsed));
+      }
+    }
   }
 
   register(type: string, handler: JobHandler): this {
@@ -115,10 +123,19 @@ export class JobQueue {
     for (const waiter of waiters) waiter();
   }
 
+  private typeLimit(type: string): number {
+    return this.typeConcurrency.get(type) ?? 1;
+  }
+
   private pump(): void {
     while (this.running.size < this.concurrency) {
-      const runningTypes = new Set([...this.running.values()].map((entry) => entry.type));
-      const idx = this.queue.findIndex((item) => !runningTypes.has(item.type));
+      const runningTypes = new Map<string, number>();
+      for (const entry of this.running.values()) {
+        runningTypes.set(entry.type, (runningTypes.get(entry.type) ?? 0) + 1);
+      }
+      const idx = this.queue.findIndex(
+        (item) => (runningTypes.get(item.type) ?? 0) < this.typeLimit(item.type),
+      );
       if (idx < 0) break;
       const [item] = this.queue.splice(idx, 1);
       if (!item) break;

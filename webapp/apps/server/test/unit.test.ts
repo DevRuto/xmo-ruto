@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { EventBus } from "../src/jobs/bus";
+import { JobQueue } from "../src/jobs/queue";
+import { silentLogger } from "../src/log";
 import { dctHash } from "../src/media/hash";
 import { chooseStrategy, hlsKey } from "../src/media/hls";
 import { parseProbeJson } from "../src/media/probe";
 import { isPartialFileName } from "../src/scanner/ignore";
+import { createTestEnv } from "./helpers";
 
 describe("dctHash", () => {
   it("returns a stable 16-char hex hash", () => {
@@ -181,6 +185,56 @@ describe("partial file names", () => {
       "foo.particular.mkv",
     ]) {
       expect(isPartialFileName(name), name).toBe(false);
+    }
+  });
+});
+
+describe("JobQueue type concurrency", () => {
+  it("runs configured types up to their limit and serializes unconfigured types", async () => {
+    const env = createTestEnv("xmo-queue-", { initialUser: false });
+    try {
+      const queue = new JobQueue(env.ctx.db, new EventBus(), silentLogger, {
+        concurrency: 5,
+        typeConcurrency: { "move-misaka": 5, other: 3 },
+      });
+      let activeMove = 0;
+      let peakMove = 0;
+      let activeOther = 0;
+      let peakOther = 0;
+      queue.register("move-misaka", async () => {
+        activeMove++;
+        peakMove = Math.max(peakMove, activeMove);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        activeMove--;
+      });
+      queue.register("other", async () => {
+        activeOther++;
+        peakOther = Math.max(peakOther, activeOther);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        activeOther--;
+      });
+      for (let i = 0; i < 8; i++) queue.enqueue("move-misaka");
+      await queue.idle();
+      expect(peakMove).toBe(5);
+      for (let i = 0; i < 4; i++) queue.enqueue("other");
+      await queue.idle();
+      expect(peakOther).toBe(3);
+      const serial = new JobQueue(env.ctx.db, new EventBus(), silentLogger, {
+        concurrency: 5,
+      });
+      let activeSerial = 0;
+      let peakSerial = 0;
+      serial.register("serial", async () => {
+        activeSerial++;
+        peakSerial = Math.max(peakSerial, activeSerial);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        activeSerial--;
+      });
+      for (let i = 0; i < 4; i++) serial.enqueue("serial");
+      await serial.idle();
+      expect(peakSerial).toBe(1);
+    } finally {
+      await env.cleanup();
     }
   });
 });

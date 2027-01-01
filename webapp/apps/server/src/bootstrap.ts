@@ -47,7 +47,10 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
 
   const env = mediaEnv(config);
   const bus = new EventBus();
-  const jobs = new JobQueue(db, bus, log, { concurrency: config.jobConcurrency });
+  const jobs = new JobQueue(db, bus, log, {
+    concurrency: Math.max(config.jobConcurrency, config.misakaConcurrency),
+    typeConcurrency: { "move-misaka": config.misakaConcurrency },
+  });
   registerJobHandlers({ db, config, env, log, jobs, bus });
   markInterruptedJobs(db);
   recoverMisakaState({ db, config, log }, { reason: "startup" });
