@@ -169,26 +169,28 @@ fun CreatorsScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefresh() }
 
-    Column(modifier = Modifier.fillMaxSize().background(Surface0)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Surface0)
-                .padding(horizontal = 20.dp)
-                .padding(top = 22.dp, bottom = 8.dp),
-        ) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 148.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize().background(Surface0),
+    ) {
+        item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
             ScreenHeader(
                 kicker = "XMO-RUTO / CREATORS",
                 title = "Creators",
                 subtitle = "People, channels and groups from the same catalog as the webapp.",
             )
-            Spacer(Modifier.height(14.dp))
+        }
+        item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
             CreatorSearchField(
                 value = query,
                 onValueChange = { query = it.take(80) },
                 onClear = { query = "" },
             )
-            Spacer(Modifier.height(12.dp))
+        }
+        item(key = "controls", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Sort")
                 FlowRow(
@@ -256,7 +258,8 @@ fun CreatorsScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+        }
+        item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -276,57 +279,49 @@ fun CreatorsScreen(
             }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 148.dp),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (state.error != null) {
-                item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
-                    ErrorBanner(message = state.error, onRetry = onRefresh)
-                }
+        if (state.error != null) {
+            item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
+                ErrorBanner(message = state.error, onRetry = onRefresh)
             }
+        }
 
-            if (state.loading && state.creators.isEmpty()) {
-                item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().height(240.dp)) { LoadingPane() }
-                }
-            } else if (state.creators.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        icon = Icons.Rounded.People,
-                        title = "No creators yet",
-                        description = "Creators are people, channels or groups. Add them from a video in the webapp or accept performers from the review queue.",
-                        actionLabel = "Refresh",
-                        onAction = onRefresh,
-                    )
-                }
-            } else if (filtered.isEmpty()) {
-                item(key = "no-match", span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        icon = Icons.Rounded.People,
-                        title = if (query.isNotBlank()) "No creators match “${query.trim()}”" else "No creators match these filters",
-                        description = "Try a different name, rating, Misaka or JAV filter, or clear the search.",
-                        actionLabel = "Clear filters",
-                        onAction = {
-                            query = ""
-                            ratingFilter = CreatorRatingFilter.ANY
-                            misakaFilter = CreatorMisakaFilter.ANY
-                            showJav = true
-                        },
-                    )
-                }
-            } else {
-                items(filtered, key = { it.id }) { creator ->
-                    CreatorCard(
-                        creator = creator,
-                        baseUrl = baseUrl,
-                        onRate = { rating -> onRateCreator(creator.id, rating) },
-                        onClick = { onOpenCreator(creator.id) },
-                    )
-                }
+        if (state.loading && state.creators.isEmpty()) {
+            item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().height(240.dp)) { LoadingPane() }
+            }
+        } else if (state.creators.isEmpty()) {
+            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    icon = Icons.Rounded.People,
+                    title = "No creators yet",
+                    description = "Creators are people, channels or groups. Add them from a video in the webapp or accept performers from the review queue.",
+                    actionLabel = "Refresh",
+                    onAction = onRefresh,
+                )
+            }
+        } else if (filtered.isEmpty()) {
+            item(key = "no-match", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    icon = Icons.Rounded.People,
+                    title = if (query.isNotBlank()) "No creators match “${query.trim()}”" else "No creators match these filters",
+                    description = "Try a different name, rating, Misaka or JAV filter, or clear the search.",
+                    actionLabel = "Clear filters",
+                    onAction = {
+                        query = ""
+                        ratingFilter = CreatorRatingFilter.ANY
+                        misakaFilter = CreatorMisakaFilter.ANY
+                        showJav = true
+                    },
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { creator ->
+                CreatorCard(
+                    creator = creator,
+                    baseUrl = baseUrl,
+                    onRate = { rating -> onRateCreator(creator.id, rating) },
+                    onClick = { onOpenCreator(creator.id) },
+                )
             }
         }
     }
