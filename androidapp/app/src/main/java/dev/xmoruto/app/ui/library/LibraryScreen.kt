@@ -120,7 +120,9 @@ fun LibraryScreen(
 ) {
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var folderPane by rememberSaveable { mutableStateOf(false) }
-    var collapsedFolders by remember { mutableStateOf(setOf<String>()) }
+    var collapsedFolders by remember { mutableStateOf<Set<String>?>(null) }
+    val defaultCollapsed = remember(state.folders) { defaultCollapsedFolders(state.folders) }
+    val effectiveCollapsed = collapsedFolders ?: defaultCollapsed
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val filter = state.filter
     val activeCount = filter.activeFilterCount()
@@ -273,12 +275,12 @@ fun LibraryScreen(
             when {
                 folderPane -> FolderPane(
                     state = state,
-                    collapsed = collapsedFolders,
+                    collapsed = effectiveCollapsed,
                     onToggle = { key ->
-                        collapsedFolders = if (key in collapsedFolders) {
-                            collapsedFolders - key
+                        collapsedFolders = if (key in effectiveCollapsed) {
+                            effectiveCollapsed - key
                         } else {
-                            collapsedFolders + key
+                            effectiveCollapsed + key
                         }
                     },
                     onSelect = { rootId, folder ->
@@ -379,6 +381,27 @@ private data class FolderPaneRow(
     val hasChildren: Boolean,
     val expanded: Boolean,
 )
+
+private fun defaultCollapsedFolders(roots: List<LibraryRootFolderDto>): Set<String> {
+    val collapsed = mutableSetOf<String>()
+    fun walk(rootId: Long, node: LibraryFolderDto, depth: Int) {
+        if (depth >= 1 && node.children.isNotEmpty()) collapsed += "$rootId:${node.path}"
+        node.children.forEach { child -> walk(rootId, child, depth + 1) }
+    }
+    roots.forEach { root ->
+        walk(
+            rootId = root.rootId,
+            node = LibraryFolderDto(
+                name = root.name,
+                path = root.path,
+                videos = root.videos,
+                children = root.children,
+            ),
+            depth = 0,
+        )
+    }
+    return collapsed
+}
 
 private fun flattenFolderRows(
     roots: List<LibraryRootFolderDto>,

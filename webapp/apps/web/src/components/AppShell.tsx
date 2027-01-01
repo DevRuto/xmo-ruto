@@ -265,6 +265,16 @@ function FolderTreeLink({
   );
 }
 
+function defaultCollapsedFolderPaths(folders: LibraryRootFolderDto[]): Set<string> {
+  const collapsed = new Set<string>();
+  const walk = (rootId: number, node: LibraryFolderDto, depth: number) => {
+    if (depth >= 1 && node.children.length > 0) collapsed.add(`${rootId}:${node.path}`);
+    for (const child of node.children) walk(rootId, child, depth + 1);
+  };
+  for (const folder of folders) walk(folder.rootId, folder, 0);
+  return collapsed;
+}
+
 function RailContent({
   collapsed,
   onNavigate,
@@ -287,11 +297,15 @@ function RailContent({
   );
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [savedOpen, setSavedOpen] = useState(true);
-  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string> | null>(null);
+  const effectiveCollapsedPaths = useMemo(
+    () => collapsedPaths ?? defaultCollapsedFolderPaths(folders),
+    [collapsedPaths, folders],
+  );
 
   const toggleCollapsedPath = (key: string) => {
-    setCollapsedPaths((prev) => {
-      const next = new Set(prev);
+    setCollapsedPaths(() => {
+      const next = new Set(effectiveCollapsedPaths);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
@@ -374,7 +388,7 @@ function RailContent({
                     rootId={folder.rootId}
                     node={folder}
                     depth={0}
-                    collapsedPaths={collapsedPaths}
+                    collapsedPaths={effectiveCollapsedPaths}
                     onToggleCollapse={toggleCollapsedPath}
                     onNavigate={onNavigate}
                     activeRootId={activeFilter?.rootId ?? null}
