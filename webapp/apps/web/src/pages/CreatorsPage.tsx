@@ -358,8 +358,8 @@ export function CreatorsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-6xl px-6 pb-16 pt-5">
-        <div className="mb-5 flex flex-wrap items-center gap-2">
+      <div className="mx-auto max-w-6xl px-6 pb-16">
+        <div className="sticky top-0 z-20 -mx-6 mb-5 flex flex-wrap items-center gap-2 border-b border-line/60 bg-surface-0/90 px-6 pb-3 pt-5 backdrop-blur">
           <div className="mr-1">
             <h1 className="font-display text-[26px] font-semibold leading-none tracking-[-0.025em] text-[#f4efe6]">
               Creators
