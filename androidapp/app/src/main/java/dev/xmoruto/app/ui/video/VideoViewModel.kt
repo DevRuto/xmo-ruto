@@ -22,6 +22,7 @@ data class VideoUiState(
     val video: VideoDetail? = null,
     val playbackUrl: String? = null,
     val playbackStrategy: String? = null,
+    val playbackFallbackUrl: String? = null,
     val playbackError: String? = null,
     val similar: List<VideoSummary> = emptyList(),
     val error: String? = null,
@@ -56,6 +57,7 @@ class VideoViewModel(
                 loading = it.video == null,
                 error = null,
                 playbackUrl = null,
+                playbackFallbackUrl = null,
                 playbackError = null,
             )
         }
@@ -89,10 +91,16 @@ class VideoViewModel(
                 if (url == null) {
                     _state.update { it.copy(playbackError = "No playable file is available for this video.") }
                 } else {
+                    val fallbackUrl = if (info.strategy == "direct") {
+                        api.absoluteUrl("/api/media/videos/$videoId/hls/index.m3u8")
+                    } else {
+                        null
+                    }
                     _state.update {
                         it.copy(
                             playbackUrl = url,
                             playbackStrategy = info.strategy,
+                            playbackFallbackUrl = fallbackUrl,
                             playbackError = null,
                         )
                     }

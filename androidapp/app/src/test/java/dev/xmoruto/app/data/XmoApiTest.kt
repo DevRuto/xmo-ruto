@@ -248,6 +248,19 @@ class XmoApiTest {
     }
 
     @Test
+    fun markPlayedSendsPostWithEmptyBody() = runBlocking {
+        enqueue(200, """{"id":4,"title":"A","playCount":3}""")
+
+        val updated = api.markPlayed(4)
+
+        val request = takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/videos/4/played", request.path)
+        assertEquals("", request.body)
+        assertEquals(3, updated.playCount)
+    }
+
+    @Test
     fun scanWithNoRootSendsEmptyObject() = runBlocking {
         enqueue(
             202,

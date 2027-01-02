@@ -31,10 +31,10 @@ export function useSimilar(id: number) {
   });
 }
 
-export function usePlayback(id: number) {
+export function usePlayback(id: number, forceHls = false) {
   return useQuery({
-    queryKey: ["playback", id],
-    queryFn: () => api.playback(id),
+    queryKey: ["playback", id, forceHls],
+    queryFn: () => api.playback(id, forceHls),
     enabled: Number.isInteger(id) && id > 0,
     retry: false,
     staleTime: 0,

@@ -12,7 +12,6 @@ import {
   hlsDirForKey,
   hlsKey,
   hlsTranscode,
-  waitForHlsSegment,
 } from "../media/hls";
 import { spriteSheetPath, thumbFilePath } from "../media/previews";
 import { isPathInside } from "../paths";
@@ -247,14 +246,9 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
     try {
       stat = await fs.promises.stat(segmentPath);
     } catch {
-      const ready = await waitForHlsSegment(ctx.config.dataDir, key, segmentPath);
-      if (!ready) throw notFound("Segment not found");
-      try {
-        stat = await fs.promises.stat(segmentPath);
-      } catch {
-        throw notFound("Segment not found");
-      }
+      throw notFound("Segment not found");
     }
+    if (!stat.isFile()) throw notFound("Segment not found");
     return streamFileResponse(segmentPath, 0, stat.size - 1, 200, {
       "Content-Type": "video/mp2t",
       "Content-Length": String(stat.size),

@@ -225,6 +225,11 @@ class XmoApi(
             .url(url)
             .header("Accept", "application/json")
         val requestBody = body?.toRequestBody(JSON_MEDIA)
+            ?: if (method == "POST" || method == "PUT" || method == "PATCH") {
+                ByteArray(0).toRequestBody(JSON_MEDIA)
+            } else {
+                null
+            }
         builder.method(method, requestBody)
         val response = try {
             client.newCall(builder.build()).execute()

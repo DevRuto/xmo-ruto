@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { PlaybackInfo, PlaybackStrategy } from "@xmo/shared";
@@ -82,25 +83,31 @@ export function hlsDirForKey(dataDir: string, key: string): string {
 export function buildPlaybackInfo(
   db: Db,
   videoId: number,
-  _opts: { forceHls?: boolean } = {},
+  opts: { forceHls?: boolean } = {},
 ): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
   if (!pf?.file) return null;
-  // Temporarily force direct playback for every video; HLS is disabled.
+  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path);
+  if (opts.forceHls) {
+    strategy = "hls";
+    transcode = hlsTranscode(pf.video);
+  }
   return {
-    strategy: "direct",
-    url: `/api/media/files/${pf.file.id}/stream`,
+    strategy,
+    url:
+      strategy === "direct"
+        ? `/api/media/files/${pf.file.id}/stream`
+        : `/api/media/videos/${videoId}/hls/index.m3u8`,
     container: pf.video.container ?? null,
     videoCodec: pf.video.video_codec ?? null,
     audioCodec: pf.video.audio_codec ?? null,
     durationMs: pf.video.duration_ms === null ? null : Number(pf.video.duration_ms),
     fileId: Number(pf.file.id),
-    transcoded: false,
+    transcoded: transcode,
   };
 }
 
 interface HlsGeneration {
-  ready: Promise<void>;
   done: Promise<void>;
 }
 
@@ -162,7 +169,7 @@ function hlsArgs(inputPath: string, transcode: boolean, dir: string): string[] {
     "-hls_time",
     "4",
     "-hls_playlist_type",
-    "event",
+    "vod",
     "-hls_flags",
     "independent_segments",
     "-hls_segment_filename",
@@ -171,102 +178,70 @@ function hlsArgs(inputPath: string, transcode: boolean, dir: string): string[] {
   ];
 }
 
-function startGeneration(
+function runGeneration(
   env: MediaEnv,
   inputPath: string,
   transcode: boolean,
   dir: string,
   log?: (message: string) => void,
-): HlsGeneration {
+): Promise<void> {
   const indexPath = path.join(dir, "index.m3u8");
-  let resolveReady!: () => void;
-  let rejectReady!: (err: Error) => void;
-  let resolveDone!: () => void;
-  const ready = new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  });
-  const done = new Promise<void>((resolve) => {
-    resolveDone = resolve;
-  });
-  let settled = false;
-  let stderr = "";
-  let timer: NodeJS.Timeout | undefined;
-  let poll: NodeJS.Timeout | undefined;
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let stderr = "";
+    let timer: NodeJS.Timeout | undefined;
 
-  const child = spawn(env.ffmpegPath, hlsArgs(inputPath, transcode, dir), {
-    stdio: ["ignore", "ignore", "pipe"],
-    windowsHide: true,
-  });
+    const child = spawn(env.ffmpegPath, hlsArgs(inputPath, transcode, dir), {
+      stdio: ["ignore", "ignore", "pipe"],
+      windowsHide: true,
+    });
 
-  const clearTimers = () => {
-    if (timer) clearTimeout(timer);
-    if (poll) clearInterval(poll);
-  };
-  const succeed = () => {
-    if (settled) return;
-    settled = true;
-    if (poll) clearInterval(poll);
-    resolveReady();
-  };
-  const fail = (err: Error) => {
-    if (settled) return;
-    settled = true;
-    clearTimers();
-    rejectReady(err);
-    resolveDone();
-    void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
-  };
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (err) reject(err);
+      else resolve();
+    };
 
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString("utf8");
-    if (stderr.length > 8000) stderr = stderr.slice(-8000);
-  });
-  child.on("error", (err) => {
-    fail(new Error(`ffmpeg failed: ${err.message}`));
-    resolveDone();
-  });
-  child.on("close", (code) => {
-    clearTimers();
-    if (!settled && code === 0 && fs.existsSync(indexPath)) {
-      succeed();
-    } else if (!settled) {
-      fail(
-        new Error(
-          `ffmpeg failed: ${stderr.trim().slice(-800) || `exit code ${code ?? "unknown"}`}`,
-        ),
-      );
-    } else if (code !== 0) {
-      log?.(
-        `HLS generation failed for ${inputPath}: ${stderr.trim().slice(-500) || `exit code ${code}`}`,
-      );
-    }
-    resolveDone();
-  });
-
-  timer = setTimeout(() => {
-    if (settled) {
-      child.kill("SIGKILL");
-      resolveDone();
-      return;
-    }
-    child.kill("SIGKILL");
-    fail(new Error("HLS generation timed out"));
-  }, GENERATION_TIMEOUT_MS);
-  poll = setInterval(() => {
-    if (settled) return;
-    fs.readFile(indexPath, "utf8", (err, text) => {
-      if (settled || err) return;
-      if (text.includes("#EXT-X-ENDLIST")) {
-        succeed();
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8");
+      if (stderr.length > 8000) stderr = stderr.slice(-8000);
+    });
+    child.on("error", (err) => {
+      finish(new Error(`ffmpeg failed: ${err.message}`));
+    });
+    child.on("close", (code) => {
+      if (code === 0 && playlistComplete(indexPath)) {
+        finish();
         return;
       }
-      const segments = (text.match(/#EXTINF:/g) ?? []).length;
-      if (segments >= 2) succeed();
+      const detail = stderr.trim().slice(-800) || `exit code ${code ?? "unknown"}`;
+      log?.(`HLS generation failed for ${inputPath}: ${detail}`);
+      finish(new Error(`ffmpeg failed: ${detail}`));
     });
-  }, 100);
 
-  return { ready, done };
+    timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(new Error("HLS generation timed out"));
+    }, GENERATION_TIMEOUT_MS);
+  });
+}
+
+async function pruneStaleTempDirs(base: string, key: string): Promise<void> {
+  const prefix = `.${key}.tmp-`;
+  try {
+    const entries = await fs.promises.readdir(base, { withFileTypes: true });
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
+        .map((entry) =>
+          fs.promises.rm(path.join(base, entry.name), { recursive: true, force: true }),
+        ),
+    );
+  } catch {
+    // best-effort cleanup
+  }
 }
 
 export interface EnsureHlsResult {
@@ -321,68 +296,37 @@ export async function ensureHlsPlaylist(
         status: 503,
       });
     }
-    let resolveReady!: () => void;
-    let rejectReady!: (err: Error) => void;
-    let resolveDone!: () => void;
-    const ready = new Promise<void>((resolve, reject) => {
-      resolveReady = resolve;
-      rejectReady = reject;
-    });
-    const done = new Promise<void>((resolve) => {
-      resolveDone = resolve;
-    });
-    const entry: HlsGeneration = { ready, done };
-    inflight.set(slot, entry);
-    void (async () => {
+    const base = dataPaths.hls(config.dataDir);
+    const tmpDir = path.join(base, `.${key}.tmp-${crypto.randomBytes(4).toString("hex")}`);
+    const done = (async () => {
       try {
+        await fs.promises.mkdir(base, { recursive: true });
+        await pruneStaleTempDirs(base, key);
+        await fs.promises.mkdir(tmpDir, { recursive: true });
+        await runGeneration(env, String(pf.file.path), transcode, tmpDir, log);
         await fs.promises.rm(dir, { recursive: true, force: true });
-        await fs.promises.mkdir(dir, { recursive: true });
-        const started = startGeneration(env, String(pf.file.path), transcode, dir, log);
-        started.ready.then(resolveReady, rejectReady);
-        started.done.then(resolveDone);
+        await fs.promises.rename(tmpDir, dir);
       } catch (err) {
-        rejectReady(err instanceof Error ? err : new Error(String(err)));
-        resolveDone();
+        await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+        throw err;
       }
     })();
-    void entry.done.finally(() => {
-      if (inflight.get(slot) === entry) inflight.delete(slot);
-    });
+    const entry: HlsGeneration = { done };
+    inflight.set(slot, entry);
+    void done
+      .catch(() => {})
+      .finally(() => {
+        if (inflight.get(slot) === entry) inflight.delete(slot);
+      });
     generation = entry;
   }
-  await raceSignal(generation.ready, signal);
+  await raceSignal(generation.done, signal);
   try {
     await evictHlsCache(config.dataDir, getSettings(db).cacheBudgetMb, key);
   } catch {
     // eviction is best-effort
   }
   return { dir, key };
-}
-
-export async function waitForHlsSegment(
-  dataDir: string,
-  key: string,
-  segmentPath: string,
-  timeoutMs = 20000,
-): Promise<boolean> {
-  const slot = activeKey(dataDir, key);
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      await fs.promises.access(segmentPath);
-      return true;
-    } catch {
-      // not written yet
-    }
-    if (!inflight.has(slot)) return false;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  try {
-    await fs.promises.access(segmentPath);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function directorySize(dir: string): Promise<number> {
