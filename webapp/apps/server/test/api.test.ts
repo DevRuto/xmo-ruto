@@ -171,13 +171,13 @@ describe("xmo-ruto server (integration)", () => {
     expect(badSheet.status).toBe(404);
   });
 
-  it("forces direct playback for MKV while HLS generation remains available on demand", async () => {
+  it("returns HLS playback for MKV and generates a playlist and segments", async () => {
     const info = await env.json<PlaybackInfo>(`/api/videos/${replay.id}/playback`);
-    expect(info.strategy).toBe("direct");
+    expect(info.strategy).toBe("hls");
     expect(info.transcoded).toBe(false);
-    expect(info.url).toBe(`/api/media/files/${info.fileId}/stream`);
+    expect(info.url).toBe(`/api/media/videos/${replay.id}/hls/index.m3u8`);
 
-    const playlistRes = await env.req(`/api/media/videos/${replay.id}/hls/index.m3u8`);
+    const playlistRes = await env.req(info.url);
     expect(playlistRes.status).toBe(200);
     expect(playlistRes.headers.get("content-type")).toContain("mpegurl");
     const playlist = await playlistRes.text();
@@ -202,8 +202,9 @@ describe("xmo-ruto server (integration)", () => {
     expect(info.url).toBe(`/api/media/files/${info.fileId}/stream`);
 
     const forced = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback?forceHls=1`);
-    expect(forced.strategy).toBe("direct");
+    expect(forced.strategy).toBe("hls");
     expect(forced.transcoded).toBe(false);
+    expect(forced.url).toBe(`/api/media/videos/${other.id}/hls/index.m3u8`);
 
     const full = await env.req(info.url);
     expect(full.status).toBe(200);

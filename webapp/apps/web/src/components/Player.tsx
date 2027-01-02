@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { spriteFrameAt, type VideoDetail } from "@xmo/shared";
+import type Hls from "hls.js";
 import {
   Maximize,
   Pause,
@@ -40,9 +41,14 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const containerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
-  const playbackQuery = usePlayback(video.id);
+  const [forceHls, setForceHls] = useState(false);
+  const playbackQuery = usePlayback(video.id, forceHls);
   const { data: settings } = useSettings();
   const { muted: globalMuted } = usePrefs();
+
+  useEffect(() => {
+    setForceHls(false);
+  }, [video.id]);
 
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -90,16 +96,49 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
     const info = playbackQuery.data;
     const el = videoRef.current;
     if (!info || !el) return;
+    let cancelled = false;
+    let hls: Hls | null = null;
     setError(null);
     setLoading(true);
     setEnded(false);
     endedRef.current = false;
     playedRef.current = false;
 
-    el.src = info.url;
-    el.load();
+    if (info.strategy === "direct" || el.canPlayType("application/vnd.apple.mpegurl")) {
+      el.src = info.url;
+      el.load();
+    } else {
+      void import("hls.js")
+        .then(({ default: HlsCtor }) => {
+          if (cancelled) return;
+          if (!HlsCtor.isSupported()) {
+            setError("HLS playback is not supported in this browser.");
+            setLoading(false);
+            return;
+          }
+          hls = new HlsCtor({ maxBufferLength: 60 });
+          hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+            if (!data.fatal) return;
+            setError(`Playback failed: ${data.details}`);
+            setLoading(false);
+          });
+          hls.loadSource(info.url);
+          hls.attachMedia(el);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setError("Could not load the HLS player.");
+            setLoading(false);
+          }
+        });
+    }
 
     return () => {
+      cancelled = true;
+      if (hls) {
+        hls.destroy();
+        hls = null;
+      }
       el.pause();
       el.removeAttribute("src");
       try {
@@ -347,7 +386,14 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   };
 
   const handleError = () => {
-    if (!videoRef.current?.error) return;
+    const el = videoRef.current;
+    if (!el?.error) return;
+    if (playbackQuery.data?.strategy === "direct" && !forceHls) {
+      setError(null);
+      setLoading(true);
+      setForceHls(true);
+      return;
+    }
     setError("The video could not be loaded.");
     setLoading(false);
   };

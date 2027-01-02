@@ -82,20 +82,27 @@ export function hlsDirForKey(dataDir: string, key: string): string {
 export function buildPlaybackInfo(
   db: Db,
   videoId: number,
-  _opts: { forceHls?: boolean } = {},
+  opts: { forceHls?: boolean } = {},
 ): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
   if (!pf?.file) return null;
-  // Temporarily force direct playback for every video; HLS is disabled.
+  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path);
+  if (opts.forceHls) {
+    strategy = "hls";
+    transcode = hlsTranscode(pf.video);
+  }
   return {
-    strategy: "direct",
-    url: `/api/media/files/${pf.file.id}/stream`,
+    strategy,
+    url:
+      strategy === "direct"
+        ? `/api/media/files/${pf.file.id}/stream`
+        : `/api/media/videos/${videoId}/hls/index.m3u8`,
     container: pf.video.container ?? null,
     videoCodec: pf.video.video_codec ?? null,
     audioCodec: pf.video.audio_codec ?? null,
     durationMs: pf.video.duration_ms === null ? null : Number(pf.video.duration_ms),
     fileId: Number(pf.file.id),
-    transcoded: false,
+    transcoded: transcode,
   };
 }
 
