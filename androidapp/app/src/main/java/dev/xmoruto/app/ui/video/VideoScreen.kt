@@ -175,6 +175,7 @@ fun VideoScreen(
 
     val playerSession = rememberPlayerSession(
         url = state.playbackUrl,
+        fallbackUrl = state.playbackFallbackUrl,
         startPositionMs = state.video?.resumeMs ?: 0L,
         muted = mutePlayback,
         handle = playerHandle,
@@ -554,6 +555,17 @@ private fun VideoTopBar(
     }
 }
 
+private fun isDecoderPlaybackError(error: PlaybackException): Boolean =
+    when (error.errorCode) {
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        -> true
+        else -> false
+    }
+
 private val BITMAP_SUBTITLE_MIME_TYPES = setOf(
     MimeTypes.APPLICATION_PGS,
     MimeTypes.APPLICATION_VOBSUB,
@@ -630,6 +642,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun rememberPlayerSession(
     url: String?,
+    fallbackUrl: String?,
     startPositionMs: Long,
     muted: Boolean,
     handle: PlayerHandle,
@@ -663,6 +676,8 @@ private fun rememberPlayerSession(
             var ended = false
             var startedReported = false
             var resumeApplied = false
+            var pendingResumeMs = startPositionMs
+            var usingFallback = false
             var autoSubtitleOverride: TrackSelectionOverride? = null
             val listener = object : Player.Listener {
                 override fun onTracksChanged(tracks: Tracks) {
@@ -687,8 +702,8 @@ private fun rememberPlayerSession(
                             if (!resumeApplied) {
                                 resumeApplied = true
                                 val duration = activePlayer.duration
-                                if (startPositionMs > 1000 && (duration <= 0 || startPositionMs < duration - 3000)) {
-                                    activePlayer.seekTo(startPositionMs)
+                                if (pendingResumeMs > 1000 && (duration <= 0 || pendingResumeMs < duration - 3000)) {
+                                    activePlayer.seekTo(pendingResumeMs)
                                 }
                                 activePlayer.playWhenReady = true
                             }
@@ -714,6 +729,27 @@ private fun rememberPlayerSession(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val fallback = fallbackUrl
+                    if (!usingFallback && fallback != null && isDecoderPlaybackError(error)) {
+                        usingFallback = true
+                        pendingResumeMs =
+                            activePlayer.currentPosition.takeIf { it > 500 } ?: pendingResumeMs
+                        resumeApplied = false
+                        ended = false
+                        startedReported = false
+                        autoSubtitleOverride?.let {
+                            autoSubtitleOverride = null
+                            activePlayer.trackSelectionParameters =
+                                activePlayer.trackSelectionParameters.buildUpon()
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .build()
+                        }
+                        session.errorMessage = null
+                        activePlayer.setMediaItem(MediaItem.fromUri(fallback))
+                        activePlayer.prepare()
+                        activePlayer.playWhenReady = true
+                        return
+                    }
                     session.errorMessage = error.message ?: error.errorCodeName
                 }
             }
