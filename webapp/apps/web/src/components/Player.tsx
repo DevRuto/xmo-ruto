@@ -116,7 +116,14 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
             setLoading(false);
             return;
           }
-          hls = new HlsCtor({ maxBufferLength: 60 });
+          hls = new HlsCtor({
+            maxBufferLength: 60,
+            ...(video.resumeMs > 3000 &&
+            (video.durationMs ?? 0) > 0 &&
+            video.resumeMs < (video.durationMs ?? 0) - 5000
+              ? { startPosition: video.resumeMs / 1000 }
+              : {}),
+          });
           hls.on(HlsCtor.Events.ERROR, (_event, data) => {
             if (!data.fatal) return;
             setError(`Playback failed: ${data.details}`);

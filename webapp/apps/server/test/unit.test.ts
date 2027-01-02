@@ -3,7 +3,7 @@ import { EventBus } from "../src/jobs/bus";
 import { JobQueue } from "../src/jobs/queue";
 import { silentLogger } from "../src/log";
 import { dctHash } from "../src/media/hash";
-import { chooseStrategy, hlsKey } from "../src/media/hls";
+import { chooseStrategy, hlsKey, hlsPlaylistForTranscode } from "../src/media/hls";
 import { parseProbeJson } from "../src/media/probe";
 import { isPartialFileName } from "../src/scanner/ignore";
 import { createTestEnv } from "./helpers";
@@ -133,6 +133,34 @@ describe("playback strategy", () => {
   it("builds cache keys from video id, hash prefix and mode", () => {
     expect(hlsKey(3, "abcdef0123456789zz", false)).toBe("3-abcdef0123456789-c");
     expect(hlsKey(3, "abcdef0123456789zz", true)).toBe("3-abcdef0123456789-t");
+  });
+
+  it("synthesizes complete VOD playlists for progressive transcodes", () => {
+    const tenSeconds = hlsPlaylistForTranscode({ duration_ms: 10_000, fps: 25 })!;
+    expect(tenSeconds.segmentCount).toBe(3);
+    expect(tenSeconds.durations).toEqual([4, 4, 2]);
+    expect(tenSeconds.text).toContain("#EXT-X-PLAYLIST-TYPE:VOD");
+    expect(tenSeconds.text).toContain("#EXT-X-ENDLIST");
+    expect(tenSeconds.text).toContain("seg-00000.ts");
+    expect(tenSeconds.text).toContain("seg-00002.ts");
+    expect(tenSeconds.text).not.toContain("seg-00003.ts");
+
+    const frameAligned = hlsPlaylistForTranscode({ duration_ms: 8_008, fps: 25 })!;
+    expect(frameAligned.segmentCount).toBe(3);
+    expect(frameAligned.durations[0]).toBeCloseTo(4.0, 3);
+    expect(frameAligned.durations[1]).toBeCloseTo(4.0, 3);
+    expect(frameAligned.durations[2]).toBeCloseTo(0.04, 3);
+
+    const noFps = hlsPlaylistForTranscode({ duration_ms: 9_000, fps: null })!;
+    expect(noFps.segmentCount).toBe(3);
+    expect(noFps.durations).toEqual([4, 4, 1]);
+
+    expect(hlsPlaylistForTranscode({ duration_ms: null, fps: 30 })).toBeNull();
+    expect(hlsPlaylistForTranscode({ duration_ms: 0, fps: 30 })).toBeNull();
+
+    const exact = hlsPlaylistForTranscode({ duration_ms: 8_000, fps: 25 })!;
+    expect(exact.segmentCount).toBe(2);
+    expect(exact.durations).toEqual([4, 4]);
   });
 
   it("tries direct playback for unprobed browser containers and falls back to HLS otherwise", () => {

@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app";
 import { bootstrap } from "./bootstrap";
 import { loadConfig } from "./config";
+import { stopAllTranscodeGenerations } from "./media/hls";
 import { LibraryWatcher } from "./scanner/watcher";
 
 process.env.UV_THREADPOOL_SIZE ??= "32";
@@ -32,6 +33,7 @@ const shutdown = async () => {
   if (shuttingDown) return;
   shuttingDown = true;
   ctx.log.info("shutting down…");
+  stopAllTranscodeGenerations();
   await watcher.close().catch(() => {});
   server.close(() => {
     ctx.close();

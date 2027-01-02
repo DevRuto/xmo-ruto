@@ -116,6 +116,419 @@ export function hlsDirForKey(dataDir: string, key: string): string {
   return path.join(dataPaths.hls(dataDir), key);
 }
 
+const HLS_SEGMENT_SECONDS = 4;
+const HLS_LOOKAHEAD_SEGMENTS = 8;
+const HLS_JUMP_AFTER_MS = 2500;
+const HLS_IDLE_MS = 30_000;
+const HLS_POLL_MS = 100;
+const TRANSCODE_MARKER = ".progressive-v1";
+
+export interface HlsPlaylistInfo {
+  text: string;
+  segmentCount: number;
+  durations: number[];
+}
+
+function segmentFileName(index: number): string {
+  return `seg-${String(index).padStart(5, "0")}.ts`;
+}
+
+function segmentStartSeconds(index: number): number {
+  return index * HLS_SEGMENT_SECONDS;
+}
+
+export function hlsPlaylistForTranscode(video: {
+  duration_ms?: number | null;
+  fps?: number | null;
+}): HlsPlaylistInfo | null {
+  const durationMs = Number(video.duration_ms ?? 0);
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const totalSeconds = durationMs / 1000;
+  const segmentCount = Math.max(1, Math.ceil(totalSeconds / HLS_SEGMENT_SECONDS - 1e-6));
+  const fps = Number(video.fps ?? 0);
+  const frameRate = Number.isFinite(fps) && fps > 0 ? fps : null;
+  const durations: number[] = [];
+  for (let i = 0; i < segmentCount; i++) {
+    const start = segmentStartSeconds(i);
+    if (i === segmentCount - 1) {
+      const end = frameRate ? Math.ceil(totalSeconds * frameRate) / frameRate : totalSeconds;
+      durations.push(Math.max(0.001, end - start));
+      continue;
+    }
+    if (frameRate) {
+      const from = Math.ceil(start * frameRate);
+      const to = Math.ceil((start + HLS_SEGMENT_SECONDS) * frameRate);
+      durations.push(Math.max(0.001, (to - from) / frameRate));
+    } else {
+      durations.push(HLS_SEGMENT_SECONDS);
+    }
+  }
+  const targetDuration = Math.max(1, ...durations.map((duration) => Math.ceil(duration)));
+  const lines = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:3",
+    `#EXT-X-TARGETDURATION:${targetDuration}`,
+    "#EXT-X-MEDIA-SEQUENCE:0",
+    "#EXT-X-PLAYLIST-TYPE:VOD",
+    "#EXT-X-INDEPENDENT-SEGMENTS",
+  ];
+  durations.forEach((duration, index) => {
+    lines.push(`#EXTINF:${duration.toFixed(6)},`, segmentFileName(index));
+  });
+  lines.push("#EXT-X-ENDLIST");
+  return { text: `${lines.join("\n")}\n`, segmentCount, durations };
+}
+
+export type TranscodeCacheLayout = "progressive" | "legacy" | "stale" | "none";
+
+export function transcodeCacheLayout(dir: string): TranscodeCacheLayout {
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return "none";
+  }
+  if (entries.includes(TRANSCODE_MARKER)) return "progressive";
+  if (playlistComplete(path.join(dir, "index.m3u8"))) return "legacy";
+  return "stale";
+}
+
+interface TranscodeGeneration {
+  slot: string;
+  key: string;
+  dir: string;
+  startSeg: number;
+  frontier: number;
+  child: ReturnType<typeof spawn>;
+  exit: Promise<void>;
+  finished: boolean;
+  failed: boolean;
+  intentional: boolean;
+  error?: Error;
+  lastActive: number;
+  waiters: number;
+  timer?: NodeJS.Timeout;
+}
+
+const transcodeActive = new Map<string, TranscodeGeneration>();
+
+function hlsTranscodeArgs(
+  inputPath: string,
+  dir: string,
+  startSeg: number,
+  playlistPath: string,
+): string[] {
+  const startTime = segmentStartSeconds(startSeg);
+  return [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-copyts",
+    "-start_at_zero",
+    ...(startTime > 0 ? ["-ss", String(startTime)] : []),
+    "-i",
+    inputPath,
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-sn",
+    "-dn",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "21",
+    "-pix_fmt",
+    "yuv420p",
+    "-vf",
+    "scale=w='min(1920,iw)':h=-2",
+    "-force_key_frames",
+    `expr:gte(t,n_forced*${HLS_SEGMENT_SECONDS})`,
+    "-c:a",
+    "aac",
+    "-b:a",
+    "160k",
+    "-ac",
+    "2",
+    "-max_muxing_queue_size",
+    "1024",
+    "-f",
+    "hls",
+    "-hls_time",
+    String(HLS_SEGMENT_SECONDS),
+    "-hls_playlist_type",
+    "vod",
+    "-hls_flags",
+    "independent_segments+temp_file",
+    "-start_number",
+    String(startSeg),
+    "-hls_segment_filename",
+    path.join(dir, "seg-%05d.ts"),
+    playlistPath,
+  ];
+}
+
+async function fileReady(file: string): Promise<boolean> {
+  try {
+    const stat = await fs.promises.stat(file);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function cleanupTranscodeTemp(dir: string): Promise<void> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  await Promise.all(
+    entries
+      .filter(
+        (entry) =>
+          entry.isFile() &&
+          (entry.name.endsWith(".tmp") ||
+            (entry.name.startsWith(".gen-") && entry.name.endsWith(".m3u8"))),
+      )
+      .map((entry) => fs.promises.rm(path.join(dir, entry.name), { force: true }).catch(() => {})),
+  );
+}
+
+async function prepareProgressiveDir(dir: string): Promise<void> {
+  if (transcodeCacheLayout(dir) === "stale") {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+  await fs.promises.mkdir(dir, { recursive: true });
+  const markerPath = path.join(dir, TRANSCODE_MARKER);
+  try {
+    await fs.promises.access(markerPath);
+  } catch {
+    await fs.promises.writeFile(markerPath, "1\n").catch(() => {});
+  }
+}
+
+function stopTranscodeGeneration(gen: TranscodeGeneration): void {
+  if (gen.intentional) return;
+  gen.intentional = true;
+  gen.finished = true;
+  if (gen.timer) {
+    clearInterval(gen.timer);
+    gen.timer = undefined;
+  }
+  if (transcodeActive.get(gen.slot) === gen) transcodeActive.delete(gen.slot);
+  try {
+    gen.child.kill("SIGKILL");
+  } catch {
+    // already exited
+  }
+}
+
+export function stopAllTranscodeGenerations(): void {
+  for (const gen of [...transcodeActive.values()]) stopTranscodeGeneration(gen);
+}
+
+async function startTranscodeGeneration(
+  db: Db,
+  config: AppConfig,
+  env: MediaEnv,
+  inputPath: string,
+  key: string,
+  dir: string,
+  startSeg: number,
+  log?: (message: string) => void,
+): Promise<TranscodeGeneration> {
+  if (transcodeActive.size >= MAX_CONCURRENT_GENERATIONS) {
+    const idle = [...transcodeActive.values()]
+      .filter((generation) => generation.waiters === 0)
+      .sort((a, b) => a.lastActive - b.lastActive)[0];
+    if (idle) {
+      stopTranscodeGeneration(idle);
+    } else {
+      throw Object.assign(new Error("Too many videos are being prepared for HLS; try again"), {
+        status: 503,
+      });
+    }
+  }
+  await prepareProgressiveDir(dir);
+  await cleanupTranscodeTemp(dir);
+  const slot = activeKey(config.dataDir, key);
+  const playlistPath = path.join(
+    dir,
+    `.gen-${startSeg}-${crypto.randomBytes(3).toString("hex")}.m3u8`,
+  );
+  const child = spawn(env.ffmpegPath, hlsTranscodeArgs(inputPath, dir, startSeg, playlistPath), {
+    stdio: ["ignore", "ignore", "pipe"],
+    windowsHide: true,
+  });
+  let resolveExit!: () => void;
+  const exit = new Promise<void>((resolve) => {
+    resolveExit = resolve;
+  });
+  const gen: TranscodeGeneration = {
+    slot,
+    key,
+    dir,
+    startSeg,
+    frontier: startSeg - 1,
+    child,
+    exit,
+    finished: false,
+    failed: false,
+    intentional: false,
+    lastActive: Date.now(),
+    waiters: 0,
+  };
+  let stderr = "";
+  let closed = false;
+  const finish = (error?: Error) => {
+    if (closed) return;
+    closed = true;
+    gen.finished = true;
+    if (!gen.intentional && error) {
+      gen.failed = true;
+      gen.error = error;
+      log?.(error.message);
+    }
+    if (gen.timer) {
+      clearInterval(gen.timer);
+      gen.timer = undefined;
+    }
+    if (transcodeActive.get(slot) === gen) transcodeActive.delete(slot);
+    void fs.promises.rm(playlistPath, { force: true }).catch(() => {});
+    resolveExit();
+  };
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+    if (stderr.length > 8000) stderr = stderr.slice(-8000);
+  });
+  child.on("error", (error) => finish(new Error(`ffmpeg failed: ${error.message}`)));
+  child.on("close", (code) => {
+    if (code === 0) {
+      finish();
+    } else {
+      const detail = stderr.trim().slice(-800) || `exit code ${code ?? "unknown"}`;
+      finish(new Error(`ffmpeg failed: ${detail}`));
+    }
+  });
+  gen.timer = setInterval(() => {
+    if (gen.finished) {
+      if (gen.timer) clearInterval(gen.timer);
+      return;
+    }
+    if (gen.waiters === 0 && Date.now() - gen.lastActive > HLS_IDLE_MS) {
+      stopTranscodeGeneration(gen);
+    }
+  }, 5000);
+  transcodeActive.set(slot, gen);
+  void evictHlsCache(config.dataDir, getSettings(db).cacheBudgetMb, key).catch(() => {});
+  return gen;
+}
+
+async function advanceFrontier(gen: TranscodeGeneration): Promise<void> {
+  for (;;) {
+    const next = gen.frontier + 1;
+    if (!(await fileReady(path.join(gen.dir, segmentFileName(next))))) return;
+    if (gen.frontier === next - 1) gen.frontier = next;
+    else if (gen.frontier < next - 1) return;
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function ensureTranscodeHlsSegment(
+  db: Db,
+  config: AppConfig,
+  env: MediaEnv,
+  videoId: number,
+  segmentIndex: number,
+  signal?: AbortSignal,
+  log?: (message: string) => void,
+): Promise<string> {
+  const pf = getPrimaryFile(db, videoId);
+  if (!pf) throw Object.assign(new Error("Video not found"), { status: 404 });
+  if (!pf.file) {
+    throw Object.assign(new Error("No playable file is present for this video"), { status: 404 });
+  }
+  const transcode = hlsTranscode(pf.video);
+  const key = hlsKey(videoId, pf.file.quick_hash, transcode);
+  const dir = hlsDirForKey(config.dataDir, key);
+  const slot = activeKey(config.dataDir, key);
+  const segmentPath = path.join(dir, segmentFileName(segmentIndex));
+  if (transcodeCacheLayout(dir) === "legacy") {
+    if (await fileReady(segmentPath)) return segmentPath;
+    throw Object.assign(new Error("Segment not found"), { status: 404 });
+  }
+  await prepareProgressiveDir(dir);
+  let failures = 0;
+  let failureMessage = "";
+  let waitSince = Date.now();
+  for (;;) {
+    if (signal?.aborted) throw Object.assign(new Error("Request aborted"), { status: 499 });
+    const activeNow = transcodeActive.get(slot);
+    if (activeNow && !activeNow.finished) activeNow.lastActive = Date.now();
+    if (await fileReady(segmentPath)) return segmentPath;
+    let gen = transcodeActive.get(slot);
+    if (!gen) {
+      if (failures >= 2) {
+        throw Object.assign(new Error(`Failed to prepare playback: ${failureMessage}`), {
+          status: 500,
+        });
+      }
+      gen = await startTranscodeGeneration(
+        db,
+        config,
+        env,
+        pf.file.path,
+        key,
+        dir,
+        segmentIndex,
+        log,
+      );
+      waitSince = Date.now();
+      continue;
+    }
+    await advanceFrontier(gen);
+    const waited = Date.now() - waitSince;
+    const ahead = segmentIndex > gen.frontier;
+    const seekableAhead = segmentIndex > gen.startSeg;
+    if (
+      segmentIndex < gen.startSeg ||
+      segmentIndex > gen.frontier + HLS_LOOKAHEAD_SEGMENTS ||
+      (ahead && seekableAhead && waited > HLS_JUMP_AFTER_MS)
+    ) {
+      stopTranscodeGeneration(gen);
+      waitSince = Date.now();
+      continue;
+    }
+    gen.waiters++;
+    try {
+      await Promise.race([delay(HLS_POLL_MS), gen.exit]);
+    } finally {
+      gen.waiters--;
+      gen.lastActive = Date.now();
+    }
+    if (gen.intentional) continue;
+    if (!(await fileReady(segmentPath))) {
+      if (gen.finished) {
+        if (gen.failed) {
+          failures++;
+          failureMessage = gen.error?.message ?? "ffmpeg failed";
+          waitSince = Date.now();
+          continue;
+        }
+        throw Object.assign(new Error("Segment not found"), { status: 404 });
+      }
+    }
+  }
+}
+
 export function buildPlaybackInfo(
   db: Db,
   videoId: number,
@@ -409,6 +822,7 @@ export async function evictHlsCache(
     if (total <= budget) break;
     if (keepKey && item.name === keepKey) continue;
     if (inflight.has(activeKey(dataDir, item.name))) continue;
+    if (transcodeActive.has(activeKey(dataDir, item.name))) continue;
     await fs.promises.rm(item.dir, { recursive: true, force: true }).catch(() => {});
     total -= item.size;
     removed++;

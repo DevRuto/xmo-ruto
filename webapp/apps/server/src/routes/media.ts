@@ -8,10 +8,13 @@ import { listRootPaths } from "../db/misc";
 import { creatorImagePath, imageMimeForKey } from "../media/creatorImages";
 import {
   ensureHlsPlaylist,
+  ensureTranscodeHlsSegment,
   getPrimaryFile,
   hlsDirForKey,
   hlsKey,
+  hlsPlaylistForTranscode,
   hlsTranscode,
+  transcodeCacheLayout,
 } from "../media/hls";
 import { spriteSheetPath, thumbFilePath } from "../media/previews";
 import { isPathInside } from "../paths";
@@ -209,15 +212,32 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
 
     if (name === "index.m3u8") {
       try {
-        const { dir } = await ensureHlsPlaylist(
-          ctx.db,
-          ctx.config,
-          ctx.env,
-          videoId,
-          c.req.raw.signal,
-          (message) => ctx.log.warn(message),
-        );
-        const buf = await fs.promises.readFile(path.join(dir, "index.m3u8"));
+        const pf = getPrimaryFile(ctx.db, videoId);
+        if (!pf) throw httpError(404, "Video not found");
+        if (!pf.file) throw httpError(404, "No playable file is present for this video");
+        const transcode = hlsTranscode(pf.video);
+        let buf: Buffer | null = null;
+        if (transcode) {
+          const key = hlsKey(videoId, pf.file.quick_hash, transcode);
+          const dir = hlsDirForKey(ctx.config.dataDir, key);
+          if (transcodeCacheLayout(dir) === "legacy") {
+            buf = await fs.promises.readFile(path.join(dir, "index.m3u8"));
+          } else {
+            const playlist = hlsPlaylistForTranscode(pf.video);
+            if (playlist) buf = Buffer.from(playlist.text, "utf8");
+          }
+        }
+        if (!buf) {
+          const { dir } = await ensureHlsPlaylist(
+            ctx.db,
+            ctx.config,
+            ctx.env,
+            videoId,
+            c.req.raw.signal,
+            (message) => ctx.log.warn(message),
+          );
+          buf = await fs.promises.readFile(path.join(dir, "index.m3u8"));
+        }
         return new Response(new Uint8Array(buf), {
           status: 200,
           headers: {
@@ -241,7 +261,32 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
     }
     const transcode = hlsTranscode(pf.video);
     const key = hlsKey(videoId, pf.file.quick_hash, transcode);
-    const segmentPath = path.join(hlsDirForKey(ctx.config.dataDir, key), name);
+    const dir = hlsDirForKey(ctx.config.dataDir, key);
+    let segmentPath = path.join(dir, name);
+    if (transcode) {
+      const playlist = hlsPlaylistForTranscode(pf.video);
+      if (playlist && transcodeCacheLayout(dir) !== "legacy") {
+        const segmentIndex = Number(name.slice(4, 9));
+        if (segmentIndex >= playlist.segmentCount) throw notFound("Segment not found");
+        try {
+          segmentPath = await ensureTranscodeHlsSegment(
+            ctx.db,
+            ctx.config,
+            ctx.env,
+            videoId,
+            segmentIndex,
+            c.req.raw.signal,
+            (message) => ctx.log.warn(message),
+          );
+        } catch (err: any) {
+          const status = typeof err?.status === "number" ? err.status : 500;
+          if (status >= 500) {
+            ctx.log.warn(`HLS segment failed for video ${videoId}: ${err?.message ?? err}`);
+          }
+          throw httpError(status, err?.message ?? "Failed to prepare playback");
+        }
+      }
+    }
     let stat: fs.Stats;
     try {
       stat = await fs.promises.stat(segmentPath);
