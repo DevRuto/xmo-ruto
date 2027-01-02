@@ -93,25 +93,17 @@ private enum class CreatorSort(val label: String) {
     SIZE("Total size"),
 }
 
-private enum class CreatorRatingFilter(val label: String) {
-    ANY("Any rating"),
-    UNRATED("Unrated"),
-    ONE_PLUS("1+ stars"),
-    TWO_PLUS("2+ stars"),
-    THREE_PLUS("3+ stars"),
-    FOUR_PLUS("4+ stars"),
-    FIVE("5 stars"),
+private enum class CreatorRatingFilter(val rating: Int, val label: String) {
+    UNRATED(0, "Unrated"),
+    ONE(1, "1 star"),
+    TWO(2, "2 stars"),
+    THREE(3, "3 stars"),
+    FOUR(4, "4 stars"),
+    FIVE(5, "5 stars"),
 }
 
-private fun CreatorRatingFilter.matches(rating: Int): Boolean = when (this) {
-    CreatorRatingFilter.ANY -> true
-    CreatorRatingFilter.UNRATED -> rating == 0
-    CreatorRatingFilter.ONE_PLUS -> rating >= 1
-    CreatorRatingFilter.TWO_PLUS -> rating >= 2
-    CreatorRatingFilter.THREE_PLUS -> rating >= 3
-    CreatorRatingFilter.FOUR_PLUS -> rating >= 4
-    CreatorRatingFilter.FIVE -> rating >= 5
-}
+private fun matchesRatingMask(rating: Int, mask: Int): Boolean =
+    mask == 0 || (mask and (1 shl rating)) != 0
 
 private enum class CreatorMisakaFilter(val label: String) {
     ANY("All"),
@@ -155,15 +147,15 @@ fun CreatorsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(CreatorSort.COUNT) }
     var ascending by rememberSaveable { mutableStateOf(false) }
-    var ratingFilter by rememberSaveable { mutableStateOf(CreatorRatingFilter.ANY) }
+    var ratingMask by rememberSaveable { mutableStateOf(0) }
     var misakaFilter by rememberSaveable { mutableStateOf(CreatorMisakaFilter.ANY) }
     var showJav by rememberSaveable { mutableStateOf(true) }
-    val filtered = remember(state.creators, query, ratingFilter, misakaFilter, showJav, sort, ascending) {
+    val filtered = remember(state.creators, query, ratingMask, misakaFilter, showJav, sort, ascending) {
         val needle = query.trim().lowercase()
         state.creators
             .filter { creator ->
                 (needle.isEmpty() || creator.name.lowercase().contains(needle)) &&
-                    ratingFilter.matches(creator.rating) &&
+                    matchesRatingMask(creator.rating, ratingMask) &&
                     misakaFilter.matches(creator) &&
                     (showJav || (creator.javVideoCount ?: 0) == 0)
             }
@@ -235,10 +227,11 @@ fun CreatorsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     CreatorRatingFilter.entries.forEach { option ->
+                        val bit = 1 shl option.rating
                         XmoChip(
                             label = option.label,
-                            selected = ratingFilter == option,
-                            onClick = { ratingFilter = option },
+                            selected = (ratingMask and bit) != 0,
+                            onClick = { ratingMask = ratingMask xor bit },
                         )
                     }
                 }
@@ -317,7 +310,7 @@ fun CreatorsScreen(
                     actionLabel = "Clear filters",
                     onAction = {
                         query = ""
-                        ratingFilter = CreatorRatingFilter.ANY
+                        ratingMask = 0
                         misakaFilter = CreatorMisakaFilter.ANY
                         showJav = true
                     },
