@@ -22,8 +22,8 @@ android {
         applicationId = "dev.xmoruto.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.20.0"
+        versionCode = 37
+        versionName = "0.22.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

@@ -17,6 +17,11 @@ export function registerTrashRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ ok: true });
   });
 
+  app.delete("/api/trash", (c) => {
+    const job = ctx.jobs.enqueue("empty-trash");
+    return c.json(job, 202);
+  });
+
   app.delete("/api/trash/:id", (c) => {
     const id = idParam(c);
     const video = ctx.db

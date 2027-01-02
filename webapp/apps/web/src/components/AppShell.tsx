@@ -49,6 +49,7 @@ const JOB_LABELS: Record<string, string> = {
   "move-misaka": "Moving to Misaka",
   "trash-video": "Flagging video for deletion",
   "delete-video": "Deleting video",
+  "empty-trash": "Emptying trash",
   "delete-creator": "Deleting creator",
 };
 

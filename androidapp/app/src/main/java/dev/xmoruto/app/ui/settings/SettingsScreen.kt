@@ -675,6 +675,7 @@ private fun jobLabel(type: String): String = when (type) {
     "move-misaka" -> "Move to Misaka"
     "trash-video" -> "Flag video for deletion"
     "delete-video" -> "Delete video"
+    "empty-trash" -> "Empty trash"
     "delete-creator" -> "Delete creator"
     else -> type
 }

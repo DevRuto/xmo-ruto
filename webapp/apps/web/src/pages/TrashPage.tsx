@@ -17,11 +17,13 @@ import { useInvalidateLibrary, useTrash } from "../lib/queries";
 function TrashRow({
   item,
   busy,
+  disabled,
   onRestore,
   onDelete,
 }: {
   item: TrashItemDto;
   busy: string | null;
+  disabled: boolean;
   onRestore: () => void;
   onDelete: () => void;
 }) {
@@ -77,11 +79,11 @@ function TrashRow({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Button variant="secondary" size="sm" onClick={onRestore} disabled={busy !== null}>
+          <Button variant="secondary" size="sm" onClick={onRestore} disabled={disabled}>
             {busy === "restore" ? <Spinner /> : <RotateCcw className="h-3.5 w-3.5" />}
             Restore
           </Button>
-          <Button variant="ghost" size="sm" onClick={onDelete} disabled={busy !== null}>
+          <Button variant="ghost" size="sm" onClick={onDelete} disabled={disabled}>
             {busy === "delete" ? (
               <Spinner className="text-red-400" />
             ) : (
@@ -100,8 +102,10 @@ export function TrashPage() {
   const invalidate = useInvalidateLibrary();
   const { data: items = [], isLoading } = useTrash();
   const [busy, setBusy] = useState<{ id: number; action: string } | null>(null);
+  const [emptying, setEmptying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<TrashItemDto | null>(null);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   const restore = async (item: TrashItemDto) => {
     setBusy({ id: item.id, action: "restore" });
@@ -133,6 +137,21 @@ export function TrashPage() {
     }
   };
 
+  const emptyTrash = async () => {
+    setEmptying(true);
+    setError(null);
+    try {
+      await api.emptyTrash();
+      setConfirmEmpty(false);
+      invalidate();
+      void qc.invalidateQueries({ queryKey: ["jobs"] });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setEmptying(false);
+    }
+  };
+
   const totalBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
 
   return (
@@ -148,6 +167,21 @@ export function TrashPage() {
                 ? "Loading…"
                 : `${items.length} video${items.length === 1 ? "" : "s"} · ${formatBytes(totalBytes)}`}
             </div>
+          </div>
+          <div className="ml-auto">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmEmpty(true)}
+              disabled={items.length === 0 || busy !== null || emptying}
+            >
+              {emptying ? (
+                <Spinner className="text-red-400" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5 text-red-400" />
+              )}
+              <span className="text-red-300">Empty trash</span>
+            </Button>
           </div>
         </div>
 
@@ -187,6 +221,7 @@ export function TrashPage() {
                 key={item.id}
                 item={item}
                 busy={busy?.id === item.id ? busy.action : null}
+                disabled={busy !== null || emptying}
                 onRestore={() => void restore(item)}
                 onDelete={() => setDeleting(item)}
               />
@@ -213,6 +248,28 @@ export function TrashPage() {
         danger
         busy={busy?.action === "delete"}
         onConfirm={() => void deleteForever()}
+      />
+
+      <ConfirmDialog
+        open={confirmEmpty}
+        onClose={() => {
+          if (!emptying) setConfirmEmpty(false);
+        }}
+        title="Empty trash"
+        message={
+          <>
+            Permanently delete all{" "}
+            <strong className="text-zinc-200">
+              {items.length} video{items.length === 1 ? "" : "s"}
+            </strong>{" "}
+            in trash? Their source files and database records will be removed. This cannot be
+            undone.
+          </>
+        }
+        confirmLabel="Empty trash"
+        danger
+        busy={emptying}
+        onConfirm={() => void emptyTrash()}
       />
     </div>
   );

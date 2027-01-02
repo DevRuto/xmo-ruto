@@ -13,7 +13,7 @@ import {
   videoSpriteReady,
   videoThumbReady,
 } from "../media/previews";
-import { deleteVideoPermanently, trashVideo } from "../media/trash";
+import { deleteTrashedVideo, deleteVideoPermanently, trashVideo } from "../media/trash";
 import { pruneDerived } from "../scanner/prune";
 import { runScan } from "../scanner/scan";
 import type { EventBus } from "./bus";
@@ -332,6 +332,31 @@ export function registerJobHandlers(deps: HandlerDeps): void {
     await deleteVideoPermanently(db, config, videoId, log);
     await pruneDerived(db, config.dataDir);
     ctx.progress(1, `Deleted “${row.title}”`);
+    bus.publish({ type: "library" });
+  });
+
+  jobs.register("empty-trash", async (ctx) => {
+    const rows = db
+      .prepare("SELECT id, title FROM videos WHERE deleted_at IS NOT NULL ORDER BY id")
+      .all() as { id: number; title: string }[];
+    const total = rows.length;
+    if (total === 0) {
+      ctx.progress(1, "Trash is already empty");
+      return;
+    }
+    let deleted = 0;
+    for (let index = 0; index < total; index++) {
+      ctx.throwIfAborted();
+      const row = rows[index]!;
+      ctx.progress(
+        total ? index / total : 0,
+        `Deleting videos ${index + 1}/${total} — ${row.title}`,
+      );
+      if (await deleteTrashedVideo(db, config, Number(row.id), log)) deleted++;
+    }
+    ctx.progress(0.95, "Cleaning preview caches");
+    await pruneDerived(db, config.dataDir);
+    ctx.progress(1, `Deleted ${deleted} video${deleted === 1 ? "" : "s"} from trash`);
     bus.publish({ type: "library" });
   });
 

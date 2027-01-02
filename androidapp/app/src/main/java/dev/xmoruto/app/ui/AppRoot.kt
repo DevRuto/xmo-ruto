@@ -340,6 +340,7 @@ fun AppRoot(
                     onRefresh = viewModel::refresh,
                     onRestore = viewModel::restore,
                     onDeleteForever = viewModel::deleteForever,
+                    onEmptyTrash = viewModel::emptyTrash,
                 )
             }
 

@@ -121,6 +121,7 @@ class XmoApi(
 
     suspend fun trashVideo(id: Long): JobDto = send("DELETE", "/api/videos/$id")
     suspend fun trash(): List<TrashItemDto> = get("/api/trash")
+    suspend fun emptyTrash(): JobDto = send("DELETE", "/api/trash")
     suspend fun restoreTrashVideo(id: Long): OkResponse = send("POST", "/api/trash/$id/restore", "{}")
     suspend fun deleteTrashVideo(id: Long): JobDto = send("DELETE", "/api/trash/$id")
 

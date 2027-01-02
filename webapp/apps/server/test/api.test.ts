@@ -428,6 +428,10 @@ describe("xmo-ruto server (integration)", () => {
     expect(withCreator.creators.map((c: any) => c.id)).toEqual([creator.id]);
     const byCreator = await env.json<VideoListResult>(`/api/videos?creators=${creator.id}`);
     expect(byCreator.total).toBe(1);
+    const listedCreator = (await env.json<CreatorDto[]>("/api/creators")).find(
+      (item) => item.id === creator.id,
+    );
+    expect(listedCreator?.totalSizeBytes).toBe(withCreator.sizeBytes);
 
     const collection = await post("/api/collections", {
       name: "Best of",
@@ -627,6 +631,33 @@ describe("xmo-ruto server (integration)", () => {
     const logs = await env.json<JobDto[]>("/api/jobs?limit=5");
     expect(logs.length).toBeGreaterThan(0);
     expect(logs[0]!.id).toBeGreaterThanOrEqual(cleanJob.id);
+  });
+
+  it("empties the trash through a queued job", async () => {
+    const detail = await env.json<VideoDetail>(`/api/videos/${replay.id}`);
+    const videoPath = detail.files[0]!.path;
+    const trashed = await env.json<JobDto>(`/api/videos/${replay.id}`, { method: "DELETE" });
+    expect(trashed.type).toBe("trash-video");
+    await env.ctx.jobs.idle();
+    expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(1);
+
+    const empty = await del("/api/trash");
+    expect(empty.type).toBe("empty-trash");
+    expect(empty.status).toBe("queued");
+    await env.ctx.jobs.idle();
+    expect((await env.json<JobDto>(`/api/jobs/${empty.id}`)).status).toBe("done");
+    expect(fs.existsSync(videoPath)).toBe(false);
+    expect(await env.json<TrashItemDto[]>("/api/trash")).toHaveLength(0);
+    expect((await env.req(`/api/videos/${replay.id}`)).status).toBe(404);
+    expect((await env.json<VideoListResult>("/api/videos")).total).toBe(0);
+    expect((await env.json<StatsDto>("/api/stats")).trash).toBe(0);
+
+    const again = await del("/api/trash");
+    expect(again.type).toBe("empty-trash");
+    await env.ctx.jobs.idle();
+    const againDone = await env.json<JobDto>(`/api/jobs/${again.id}`);
+    expect(againDone.status).toBe("done");
+    expect(againDone.message).toContain("already empty");
   });
 });
 

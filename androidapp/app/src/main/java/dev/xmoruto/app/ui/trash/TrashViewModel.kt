@@ -21,6 +21,8 @@ data class TrashUiState(
     val busyId: Long? = null,
     val busyAction: String? = null,
     val deleteProgress: String? = null,
+    val emptying: Boolean = false,
+    val emptyProgress: String? = null,
     val actionError: String? = null,
 )
 
@@ -73,7 +75,7 @@ class TrashViewModel(private val api: XmoApi) : ViewModel() {
     }
 
     fun deleteForever(id: Long) {
-        if (_state.value.busyId != null) return
+        if (_state.value.busyId != null || _state.value.emptying) return
         _state.update {
             it.copy(
                 busyId = id,
@@ -85,7 +87,10 @@ class TrashViewModel(private val api: XmoApi) : ViewModel() {
         viewModelScope.launch {
             try {
                 val job = api.deleteTrashVideo(id)
-                if (waitForDeleteJob(job.id)) {
+                val ok = awaitDeleteJob(job.id, "Deleting video") { label ->
+                    _state.update { it.copy(deleteProgress = label) }
+                }
+                if (ok) {
                     _state.update { current ->
                         current.copy(
                             items = current.items.filterNot { it.id == id },
@@ -98,19 +103,49 @@ class TrashViewModel(private val api: XmoApi) : ViewModel() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update {
-                    it.copy(
-                        busyId = null,
-                        busyAction = null,
-                        deleteProgress = null,
-                        actionError = errorText(error),
-                    )
-                }
+                failDelete(errorText(error))
             }
         }
     }
 
-    private suspend fun waitForDeleteJob(jobId: Long): Boolean {
+    fun emptyTrash() {
+        val current = _state.value
+        if (current.busyId != null || current.emptying || current.items.isEmpty()) return
+        _state.update {
+            it.copy(
+                emptying = true,
+                emptyProgress = "Queuing delete…",
+                actionError = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val job = api.emptyTrash()
+                val ok = awaitDeleteJob(job.id, "Deleting videos") { label ->
+                    _state.update { it.copy(emptyProgress = label) }
+                }
+                if (ok) {
+                    _state.update { state ->
+                        state.copy(
+                            items = emptyList(),
+                            emptying = false,
+                            emptyProgress = null,
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failDelete(errorText(error))
+            }
+        }
+    }
+
+    private suspend fun awaitDeleteJob(
+        jobId: Long,
+        fallbackLabel: String,
+        onProgress: (String) -> Unit,
+    ): Boolean {
         repeat(600) {
             delay(1500)
             val job = try {
@@ -118,51 +153,44 @@ class TrashViewModel(private val api: XmoApi) : ViewModel() {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update {
-                    it.copy(
-                        busyId = null,
-                        busyAction = null,
-                        deleteProgress = null,
-                        actionError = errorText(error),
-                    )
-                }
+                failDelete(errorText(error))
                 return false
             }
             when (job.status) {
                 "done" -> return true
                 "error", "cancelled" -> {
-                    val message = job.error
-                        ?: if (job.status == "cancelled") "Delete cancelled" else "Delete failed"
-                    _state.update {
-                        it.copy(
-                            busyId = null,
-                            busyAction = null,
-                            deleteProgress = null,
-                            actionError = message,
-                        )
-                    }
+                    failDelete(
+                        job.error
+                            ?: if (job.status == "cancelled") "Delete cancelled" else "Delete failed",
+                    )
                     return false
                 }
                 else -> {
                     val pct = (job.progress.coerceIn(0.0, 1.0) * 100).toInt()
-                    val label = job.message.ifBlank { "Deleting video" }
-                    _state.update { it.copy(deleteProgress = "$label ($pct%)") }
+                    val label = job.message.ifBlank { fallbackLabel }
+                    onProgress("$label ($pct%)")
                 }
             }
         }
+        failDelete("Delete is still running on the server. Check Settings → Jobs.")
+        return false
+    }
+
+    private fun failDelete(message: String) {
         _state.update {
             it.copy(
                 busyId = null,
                 busyAction = null,
                 deleteProgress = null,
-                actionError = "Delete is still running on the server. Check Settings → Jobs.",
+                emptying = false,
+                emptyProgress = null,
+                actionError = message,
             )
         }
-        return false
     }
 
     private fun runAction(id: Long, action: String, block: suspend () -> Unit) {
-        if (_state.value.busyId != null) return
+        if (_state.value.busyId != null || _state.value.emptying) return
         _state.update { it.copy(busyId = id, busyAction = action, actionError = null) }
         viewModelScope.launch {
             try {

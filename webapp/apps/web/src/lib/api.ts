@@ -147,6 +147,7 @@ export const api = {
     request<VideoDetail>(`/api/videos/${id}`, jsonInit("PATCH", patch)),
   deleteVideo: (id: number) => request<JobDto>(`/api/videos/${id}`, { method: "DELETE" }),
   trash: () => request<TrashItemDto[]>("/api/trash"),
+  emptyTrash: () => request<JobDto>("/api/trash", { method: "DELETE" }),
   restoreTrashVideo: (id: number) =>
     request<{ ok: boolean }>(`/api/trash/${id}/restore`, { method: "POST" }),
   deleteTrashVideo: (id: number) => request<JobDto>(`/api/trash/${id}`, { method: "DELETE" }),

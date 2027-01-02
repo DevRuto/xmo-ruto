@@ -76,8 +76,10 @@ fun TrashScreen(
     onRefresh: () -> Unit,
     onRestore: (Long) -> Unit,
     onDeleteForever: (Long) -> Unit,
+    onEmptyTrash: () -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<TrashItemDto?>(null) }
+    var confirmEmpty by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onRefresh() }
 
@@ -107,6 +109,26 @@ fun TrashScreen(
                     title = "Trash",
                     subtitle = "Videos moved out of the library. Restore them or delete them forever.",
                     modifier = Modifier.padding(top = 6.dp),
+                    actions = {
+                        TextButton(
+                            onClick = { confirmEmpty = true },
+                            enabled = state.items.isNotEmpty() && !state.emptying && state.busyId == null,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = Danger,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (state.emptying) "Emptying…" else "Empty trash",
+                                color = Danger,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    },
                 )
             }
 
@@ -150,6 +172,10 @@ fun TrashScreen(
                         text = "${state.items.size} video${if (state.items.size == 1) "" else "s"} · ${formatBytes(state.items.sumOf { it.sizeBytes })}",
                         color = TextFaint,
                     )
+                    if (state.emptyProgress != null) {
+                        Spacer(Modifier.height(6.dp))
+                        MonoLabel(text = state.emptyProgress, color = AmberSoft)
+                    }
                     Spacer(Modifier.height(10.dp))
                 }
                 items(state.items, key = { it.id }) { item ->
@@ -158,7 +184,7 @@ fun TrashScreen(
                         baseUrl = baseUrl,
                         busyAction = if (state.busyId == item.id) state.busyAction else null,
                         progress = if (state.busyId == item.id) state.deleteProgress else null,
-                        anyBusy = state.busyId != null,
+                        anyBusy = state.busyId != null || state.emptying,
                         onRestore = { onRestore(item.id) },
                         onDelete = { pendingDelete = item },
                         modifier = Modifier.padding(bottom = 12.dp),
@@ -196,6 +222,39 @@ fun TrashScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = TextMuted)
+                }
+            },
+        )
+    }
+
+    if (confirmEmpty) {
+        AlertDialog(
+            onDismissRequest = { confirmEmpty = false },
+            containerColor = Surface1,
+            shape = RoundedCornerShape(18.dp),
+            title = {
+                Text("Empty trash", style = MaterialTheme.typography.headlineSmall, color = Ink)
+            },
+            text = {
+                Text(
+                    text = "Permanently delete all ${state.items.size} video${if (state.items.size == 1) "" else "s"} in trash? The source files and database records will be removed. This cannot be undone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted,
+                )
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = "Empty trash",
+                    onClick = {
+                        confirmEmpty = false
+                        onEmptyTrash()
+                    },
+                    icon = Icons.Rounded.DeleteForever,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEmpty = false }) {
                     Text("Cancel", color = TextMuted)
                 }
             },

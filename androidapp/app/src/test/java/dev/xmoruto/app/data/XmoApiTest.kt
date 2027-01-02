@@ -433,6 +433,7 @@ class XmoApiTest {
         enqueue(200, """{"id":40,"type":"trash-video","status":"queued"}""")
         enqueue(200, """{"ok":true}""")
         enqueue(200, """{"id":41,"type":"delete-video","status":"queued"}""")
+        enqueue(200, """{"id":42,"type":"empty-trash","status":"queued"}""")
 
         val items = api.trash()
         assertEquals("/api/trash", takeRequest().path)
@@ -459,13 +460,20 @@ class XmoApiTest {
         assertEquals("/api/trash/4", deleteRequest.path)
         assertEquals(41L, deleteJob.id)
         assertEquals("delete-video", deleteJob.type)
+
+        val emptyJob = api.emptyTrash()
+        val emptyRequest = takeRequest()
+        assertEquals("DELETE", emptyRequest.method)
+        assertEquals("/api/trash", emptyRequest.path)
+        assertEquals(42L, emptyJob.id)
+        assertEquals("empty-trash", emptyJob.type)
     }
 
     @Test
     fun decodesCreatorPortraits() = runBlocking {
         enqueue(
             200,
-            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","createdAt":"2026-12-31T10:00:00.000Z","rating":4,"videoCount":4,"misakaVideoCount":3,"javVideoCount":1}]""",
+            """[{"id":1,"name":"Addie Andrews","description":"Bio","imageKey":"abc123.jpg","createdAt":"2026-12-31T10:00:00.000Z","rating":4,"videoCount":4,"misakaVideoCount":3,"javVideoCount":1,"totalSizeBytes":123456789}]""",
         )
 
         val creators = api.creators()
@@ -477,6 +485,7 @@ class XmoApiTest {
         assertEquals(4, creators.single().videoCount)
         assertEquals(3, creators.single().misakaVideoCount)
         assertEquals(1, creators.single().javVideoCount)
+        assertEquals(123456789L, creators.single().totalSizeBytes)
     }
 
     @Test
