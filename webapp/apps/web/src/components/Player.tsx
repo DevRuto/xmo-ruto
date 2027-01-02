@@ -10,6 +10,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Theater,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -59,10 +60,10 @@ function subtitleDisplay(track: SubtitleTrack): { name: string; meta: string } {
   return { name, meta: meta.join(" · ") };
 }
 
-export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function Player(
-  { video },
-  ref,
-) {
+export const Player = forwardRef<
+  PlayerHandle,
+  { video: VideoDetail; theatre?: boolean; onToggleTheatre?: () => void }
+>(function Player({ video, theatre = false, onToggleTheatre }, ref) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -373,6 +374,12 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
         case "m":
           event.preventDefault();
           setMuted((value) => !value);
+          break;
+        case "t":
+          if (onToggleTheatre) {
+            event.preventDefault();
+            onToggleTheatre();
+          }
           break;
         default:
           break;
@@ -885,6 +892,19 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
             >
               <PictureInPicture2 className="h-4 w-4" />
             </Button>
+            {onToggleTheatre && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={cn("hover:bg-white/15", theatre ? "text-indigo-300" : "text-zinc-200")}
+                onClick={onToggleTheatre}
+                aria-label={theatre ? "Exit theatre mode" : "Theatre mode"}
+                aria-pressed={theatre}
+                title={theatre ? "Exit theatre mode (T)" : "Theatre mode (T)"}
+              >
+                <Theater className="h-4 w-4" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"

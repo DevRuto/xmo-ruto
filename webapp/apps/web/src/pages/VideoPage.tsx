@@ -10,7 +10,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AssignmentEditor } from "../components/AssignmentsEditor";
 import { MultiPicker } from "../components/Picker";
 import { Player, type PlayerHandle } from "../components/Player";
@@ -100,13 +100,26 @@ export function VideoPage() {
   const [deleting, setDeleting] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [theatre, setTheatre] = useState(false);
 
   useEffect(() => {
     if (!video) return;
     setTitle(video.title);
     setCode(video.code);
     setRecorded(toDateTimeLocal(video.recordedAt));
+    setTheatre(false);
   }, [video?.id]);
+
+  const toggleTheatre = useCallback(() => setTheatre((value) => !value), []);
+
+  useEffect(() => {
+    if (!theatre) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.fullscreenElement) setTheatre(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [theatre]);
 
   const applyVideo = (updated: VideoDetail) => {
     qc.setQueryData(["video", id], updated);
@@ -256,96 +269,103 @@ export function VideoPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1600px] px-6 pb-16 pt-5">
-        <div className="mb-5 flex flex-wrap items-start gap-3">
-          <Link
-            to="/library"
-            className="btn btn-ghost btn-icon-sm mt-1"
-            aria-label="Back to library"
-            title="Back to library"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div className="min-w-0 flex-1">
-            <input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              onBlur={saveTitle}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              maxLength={300}
-              aria-label="Title"
-              className="-ml-2 w-full rounded-lg border border-transparent bg-transparent px-2 py-1 font-display text-[27px] font-semibold leading-tight tracking-[-0.025em] text-[#f4efe6] outline-none transition-colors hover:border-line focus:border-indigo-500/70 focus:bg-surface-2"
-            />
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-xs text-zinc-500">
-              <span>
-                {video.recordedAt ? formatRecorded(video.recordedAt) : "No recorded date"}
-              </span>
-              {video.code && (
-                <span className="font-mono text-[11px] text-indigo-300/80">{video.code}</span>
-              )}
-              {video.onMisaka && (
-                <span className="rounded border border-mint/30 bg-mint/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-mint">
-                  Misaka
-                </span>
-              )}
-              {video.fileStatus === "missing" && (
-                <span className="text-amber-300">File missing</span>
-              )}
-              {video.fileStatus === "mixed" && (
-                <span className="text-amber-300">Some files missing</span>
-              )}
-              {video.playCount > 0 && (
+      <div
+        className={cn(
+          "mx-auto pb-16 pt-5",
+          theatre ? "max-w-none px-3 sm:px-4" : "max-w-[1600px] px-6",
+        )}
+      >
+        {!theatre && (
+          <div className="mb-5 flex flex-wrap items-start gap-3">
+            <Link
+              to="/library"
+              className="btn btn-ghost btn-icon-sm mt-1"
+              aria-label="Back to library"
+              title="Back to library"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div className="min-w-0 flex-1">
+              <input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={saveTitle}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+                maxLength={300}
+                aria-label="Title"
+                className="-ml-2 w-full rounded-lg border border-transparent bg-transparent px-2 py-1 font-display text-[27px] font-semibold leading-tight tracking-[-0.025em] text-[#f4efe6] outline-none transition-colors hover:border-line focus:border-indigo-500/70 focus:bg-surface-2"
+              />
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-xs text-zinc-500">
                 <span>
-                  {video.playCount} play{video.playCount === 1 ? "" : "s"}
-                  {video.lastPlayedAt ? ` · last ${formatRelative(video.lastPlayedAt)}` : ""}
+                  {video.recordedAt ? formatRecorded(video.recordedAt) : "No recorded date"}
                 </span>
-              )}
-              {saving && (
-                <span className="inline-flex items-center gap-1 text-indigo-300">
-                  <Spinner className="h-3 w-3" /> Saving…
-                </span>
-              )}
+                {video.code && (
+                  <span className="font-mono text-[11px] text-indigo-300/80">{video.code}</span>
+                )}
+                {video.onMisaka && (
+                  <span className="rounded border border-mint/30 bg-mint/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-mint">
+                    Misaka
+                  </span>
+                )}
+                {video.fileStatus === "missing" && (
+                  <span className="text-amber-300">File missing</span>
+                )}
+                {video.fileStatus === "mixed" && (
+                  <span className="text-amber-300">Some files missing</span>
+                )}
+                {video.playCount > 0 && (
+                  <span>
+                    {video.playCount} play{video.playCount === 1 ? "" : "s"}
+                    {video.lastPlayedAt ? ` · last ${formatRelative(video.lastPlayedAt)}` : ""}
+                  </span>
+                )}
+                {saving && (
+                  <span className="inline-flex items-center gap-1 text-indigo-300">
+                    <Spinner className="h-3 w-3" /> Saving…
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {misakaStatus?.configured && !video.onMisaka && hasPlayable && (
+            <div className="flex items-center gap-2">
+              {misakaStatus?.configured && !video.onMisaka && hasPlayable && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setMoveOpen(true)}
+                  title="Copy this video to the local Misaka folder and remove the B2 copy"
+                >
+                  <HardDriveDownload className="h-4 w-4" /> Move to Misaka
+                </Button>
+              )}
               <Button
                 variant="secondary"
-                size="sm"
-                onClick={() => setMoveOpen(true)}
-                title="Copy this video to the local Misaka folder and remove the B2 copy"
+                size="icon"
+                onClick={() => void patch("favorite", { favorite: !video.favorite })}
+                title={video.favorite ? "Remove favorite" : "Favorite"}
+                aria-label="Toggle favorite"
               >
-                <HardDriveDownload className="h-4 w-4" /> Move to Misaka
+                <Heart className={cn("h-4 w-4", video.favorite && "fill-rose-500 text-rose-500")} />
               </Button>
-            )}
-            <Button
-              variant="secondary"
-              size="icon"
-              onClick={() => void patch("favorite", { favorite: !video.favorite })}
-              title={video.favorite ? "Remove favorite" : "Favorite"}
-              aria-label="Toggle favorite"
-            >
-              <Heart className={cn("h-4 w-4", video.favorite && "fill-rose-500 text-rose-500")} />
-            </Button>
-            <div className="rounded-lg border border-line bg-surface-2 px-2 py-1.5">
-              <StarRating
-                value={video.rating}
-                onChange={(rating) => void patch("rating", { rating })}
-              />
+              <div className="rounded-lg border border-line bg-surface-2 px-2 py-1.5">
+                <StarRating
+                  value={video.rating}
+                  onChange={(rating) => void patch("rating", { rating })}
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setDeleteOpen(true)}
+                title="Flag for deletion"
+                aria-label="Flag for deletion"
+              >
+                <Trash2 className="h-4 w-4 text-zinc-400 hover:text-red-400" />
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setDeleteOpen(true)}
-              title="Flag for deletion"
-              aria-label="Flag for deletion"
-            >
-              <Trash2 className="h-4 w-4 text-zinc-400 hover:text-red-400" />
-            </Button>
           </div>
-        </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
@@ -364,10 +384,24 @@ export function VideoPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-w-0 space-y-5">
+        <div
+          className={cn("grid grid-cols-1 gap-6", !theatre && "xl:grid-cols-[minmax(0,1fr)_380px]")}
+        >
+          <div className={cn("min-w-0", !theatre && "space-y-5")}>
             {hasPlayable ? (
-              <Player ref={playerRef} video={video} />
+              <div
+                className={cn(theatre && "mx-auto w-full")}
+                style={
+                  theatre ? { maxWidth: "min(100%, calc((100vh - 76px) * 16 / 9))" } : undefined
+                }
+              >
+                <Player
+                  ref={playerRef}
+                  video={video}
+                  theatre={theatre}
+                  onToggleTheatre={toggleTheatre}
+                />
+              </div>
             ) : (
               <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-8 text-center">
                 <FileWarning className="h-9 w-9 text-amber-300" />
@@ -379,7 +413,7 @@ export function VideoPage() {
               </div>
             )}
 
-            {similar.length > 0 && (
+            {!theatre && similar.length > 0 && (
               <div className="card p-4">
                 <div className="label">More from the same author</div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -418,130 +452,132 @@ export function VideoPage() {
             )}
           </div>
 
-          <aside className="space-y-4">
-            <div className="card space-y-4 p-4">
-              <AssignmentEditor
-                label="Tags"
-                kind="tags"
-                items={video.tags}
-                onChange={(ids) => patch("tags", { tagIds: ids })}
-              />
-              <AssignmentEditor
-                label="Creators"
-                kind="creators"
-                items={video.creators}
-                onChange={(ids) => patch("creators", { creatorIds: ids })}
-              />
-              <div>
-                <div className="label">Collections</div>
-                {saving === "collections" && (
-                  <div className="mb-1 text-[11px] text-indigo-300">Saving…</div>
-                )}
-                <MultiPicker
-                  options={collectionOptions}
-                  selected={video.collectionIds}
-                  onChange={(ids) => void updateCollections(ids)}
-                  placeholder="Not in any collection"
-                  emptyText="No collections yet — create one on the Collections page"
+          {!theatre && (
+            <aside className="space-y-4">
+              <div className="card space-y-4 p-4">
+                <AssignmentEditor
+                  label="Tags"
+                  kind="tags"
+                  items={video.tags}
+                  onChange={(ids) => patch("tags", { tagIds: ids })}
                 />
-              </div>
-            </div>
-
-            <div className="card space-y-3 p-4">
-              <div>
-                <div className="label">Studio code</div>
-                <Input
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  onBlur={saveCode}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") event.currentTarget.blur();
-                  }}
-                  placeholder="—"
-                  maxLength={120}
+                <AssignmentEditor
+                  label="Creators"
+                  kind="creators"
+                  items={video.creators}
+                  onChange={(ids) => patch("creators", { creatorIds: ids })}
                 />
-              </div>
-              <div className="flex items-end gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="label">Recorded</div>
-                  <Input
-                    type="datetime-local"
-                    value={recorded}
-                    onChange={(event) => setRecorded(event.target.value)}
-                    onBlur={saveRecorded}
+                <div>
+                  <div className="label">Collections</div>
+                  {saving === "collections" && (
+                    <div className="mb-1 text-[11px] text-indigo-300">Saving…</div>
+                  )}
+                  <MultiPicker
+                    options={collectionOptions}
+                    selected={video.collectionIds}
+                    onChange={(ids) => void updateCollections(ids)}
+                    placeholder="Not in any collection"
+                    emptyText="No collections yet — create one on the Collections page"
                   />
                 </div>
-                <Button
-                  variant="secondary"
-                  onClick={() => void reparse()}
-                  disabled={saving === "reparse"}
-                  title="Re-derive title, studio code and recorded date from the filename"
-                >
-                  {saving === "reparse" ? <Spinner /> : <Sparkles className="h-4 w-4" />}
-                </Button>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
-                <InfoRow label="Duration" value={formatDuration(video.durationMs)} />
-                <InfoRow label="Resolution" value={resolutionLabel(video) || "—"} />
-                <InfoRow
-                  label="Video"
-                  value={video.videoCodec ? video.videoCodec.toUpperCase() : "—"}
-                />
-                <InfoRow
-                  label="Audio"
-                  value={video.audioCodec ? video.audioCodec.toUpperCase() : "—"}
-                />
-                <InfoRow label="Container" value={video.container ?? "—"} />
-                <InfoRow label="Bitrate" value={formatBitrate(video.bitRate)} />
-                <InfoRow
-                  label="Size"
-                  value={formatBytes(primaryFile?.sizeBytes ?? video.sizeBytes)}
-                />
-                <InfoRow label="FPS" value={video.fps ? String(video.fps) : "—"} />
-                <InfoRow
-                  label="Status"
-                  value={
-                    video.fileStatus === "present"
-                      ? "Present"
-                      : video.fileStatus === "missing"
-                        ? "Missing"
-                        : video.fileStatus === "mixed"
-                          ? "Partially missing"
-                          : "Unknown"
-                  }
-                />
-                <InfoRow label="Added" value={formatRelative(video.createdAt)} />
-                {primaryFile && <InfoRow label="Path" value={primaryFile.path} wide />}
-                {primaryFile?.quickHash && (
-                  <InfoRow
-                    label="Quick hash"
-                    value={`${primaryFile.quickHash.slice(0, 16)}…`}
-                    title={primaryFile.quickHash}
-                    wide
+              <div className="card space-y-3 p-4">
+                <div>
+                  <div className="label">Studio code</div>
+                  <Input
+                    value={code}
+                    onChange={(event) => setCode(event.target.value)}
+                    onBlur={saveCode}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    placeholder="—"
+                    maxLength={120}
                   />
-                )}
-                {video.phash && <InfoRow label="Visual hash" value={video.phash} wide />}
-              </div>
+                </div>
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="label">Recorded</div>
+                    <Input
+                      type="datetime-local"
+                      value={recorded}
+                      onChange={(event) => setRecorded(event.target.value)}
+                      onBlur={saveRecorded}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void reparse()}
+                    disabled={saving === "reparse"}
+                    title="Re-derive title, studio code and recorded date from the filename"
+                  >
+                    {saving === "reparse" ? <Spinner /> : <Sparkles className="h-4 w-4" />}
+                  </Button>
+                </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-[11px] text-zinc-500">
-                  {video.files.length} file{video.files.length === 1 ? "" : "s"}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void invalidate();
-                    void qc.invalidateQueries({ queryKey: ["video", id] });
-                  }}
-                  title="Refresh details"
-                >
-                  <RefreshCcw className="h-3.5 w-3.5" /> Refresh
-                </Button>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs">
+                  <InfoRow label="Duration" value={formatDuration(video.durationMs)} />
+                  <InfoRow label="Resolution" value={resolutionLabel(video) || "—"} />
+                  <InfoRow
+                    label="Video"
+                    value={video.videoCodec ? video.videoCodec.toUpperCase() : "—"}
+                  />
+                  <InfoRow
+                    label="Audio"
+                    value={video.audioCodec ? video.audioCodec.toUpperCase() : "—"}
+                  />
+                  <InfoRow label="Container" value={video.container ?? "—"} />
+                  <InfoRow label="Bitrate" value={formatBitrate(video.bitRate)} />
+                  <InfoRow
+                    label="Size"
+                    value={formatBytes(primaryFile?.sizeBytes ?? video.sizeBytes)}
+                  />
+                  <InfoRow label="FPS" value={video.fps ? String(video.fps) : "—"} />
+                  <InfoRow
+                    label="Status"
+                    value={
+                      video.fileStatus === "present"
+                        ? "Present"
+                        : video.fileStatus === "missing"
+                          ? "Missing"
+                          : video.fileStatus === "mixed"
+                            ? "Partially missing"
+                            : "Unknown"
+                    }
+                  />
+                  <InfoRow label="Added" value={formatRelative(video.createdAt)} />
+                  {primaryFile && <InfoRow label="Path" value={primaryFile.path} wide />}
+                  {primaryFile?.quickHash && (
+                    <InfoRow
+                      label="Quick hash"
+                      value={`${primaryFile.quickHash.slice(0, 16)}…`}
+                      title={primaryFile.quickHash}
+                      wide
+                    />
+                  )}
+                  {video.phash && <InfoRow label="Visual hash" value={video.phash} wide />}
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-zinc-500">
+                    {video.files.length} file{video.files.length === 1 ? "" : "s"}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      void invalidate();
+                      void qc.invalidateQueries({ queryKey: ["video", id] });
+                    }}
+                    title="Refresh details"
+                  >
+                    <RefreshCcw className="h-3.5 w-3.5" /> Refresh
+                  </Button>
+                </div>
               </div>
-            </div>
-          </aside>
+            </aside>
+          )}
         </div>
       </div>
 
