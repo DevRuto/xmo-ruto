@@ -82,9 +82,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -549,6 +554,67 @@ private fun VideoTopBar(
     }
 }
 
+private val BITMAP_SUBTITLE_MIME_TYPES = setOf(
+    MimeTypes.APPLICATION_PGS,
+    MimeTypes.APPLICATION_VOBSUB,
+    MimeTypes.APPLICATION_DVBSUBS,
+)
+
+private data class SubtitleCandidate(
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val format: Format,
+    val supported: Boolean,
+)
+
+private fun Format.isBitmapSubtitle(): Boolean = sampleMimeType in BITMAP_SUBTITLE_MIME_TYPES
+
+private fun normalizeSubtitleLanguage(language: String?): String? {
+    val normalized = language?.trim()?.lowercase().orEmpty()
+    return normalized.takeIf { it.isNotEmpty() && it != "und" }
+}
+
+private fun preferredTextSubtitleOverride(tracks: Tracks): TrackSelectionOverride? {
+    val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    val selectedBitmap = textGroups.asSequence()
+        .flatMap { group -> (0 until group.length).asSequence().map { group to it } }
+        .firstOrNull { (group, index) ->
+            group.isTrackSelected(index) && group.getTrackFormat(index).isBitmapSubtitle()
+        } ?: return null
+    val bitmapLanguage = normalizeSubtitleLanguage(
+        selectedBitmap.first.getTrackFormat(selectedBitmap.second).language,
+    )
+
+    val candidates = textGroups.flatMap { group ->
+        (0 until group.length).mapNotNull { index ->
+            val format = group.getTrackFormat(index)
+            if (format.isBitmapSubtitle()) {
+                null
+            } else {
+                SubtitleCandidate(group, index, format, group.isTrackSupported(index))
+            }
+        }
+    }
+    if (candidates.isEmpty()) return null
+
+    val supported = candidates.filter { it.supported }.ifEmpty { candidates }
+    val languageMatched =
+        if (bitmapLanguage == null) {
+            supported
+        } else {
+            supported
+                .filter { normalizeSubtitleLanguage(it.format.language) == bitmapLanguage }
+                .ifEmpty { supported }
+        }
+    val nonForced = languageMatched
+        .filter { (it.format.selectionFlags and C.SELECTION_FLAG_FORCED) == 0 }
+        .ifEmpty { languageMatched }
+    val chosen = nonForced.firstOrNull {
+        (it.format.selectionFlags and C.SELECTION_FLAG_DEFAULT) != 0
+    } ?: nonForced.first()
+    return TrackSelectionOverride(chosen.group.getMediaTrackGroup(), chosen.trackIndex)
+}
+
 private class PlayerSession(val player: ExoPlayer) {
     var errorMessage by mutableStateOf<String?>(null)
     var attachedView: PlayerView? = null
@@ -597,7 +663,24 @@ private fun rememberPlayerSession(
             var ended = false
             var startedReported = false
             var resumeApplied = false
+            var autoSubtitleOverride: TrackSelectionOverride? = null
             val listener = object : Player.Listener {
+                override fun onTracksChanged(tracks: Tracks) {
+                    val overrides = activePlayer.trackSelectionParameters.overrides
+                    if (overrides.any { it != autoSubtitleOverride }) {
+                        autoSubtitleOverride = null
+                        return
+                    }
+                    val desired = preferredTextSubtitleOverride(tracks) ?: return
+                    if (desired == autoSubtitleOverride) return
+                    autoSubtitleOverride = desired
+                    activePlayer.trackSelectionParameters =
+                        activePlayer.trackSelectionParameters.buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            .setOverrideForType(desired)
+                            .build()
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     when (playbackState) {
                         Player.STATE_READY -> {
