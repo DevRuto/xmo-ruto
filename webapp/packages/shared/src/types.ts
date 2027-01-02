@@ -122,6 +122,20 @@ export interface VideoListResult {
   offset: number;
 }
 
+export interface SubtitleTrackInfo {
+  index: number;
+  format: string;
+  language: string | null;
+  title: string | null;
+  default: boolean;
+  forced: boolean;
+  bitmap: boolean;
+}
+
+export interface SubtitleTrack extends SubtitleTrackInfo {
+  url: string | null;
+}
+
 export interface PlaybackInfo {
   strategy: PlaybackStrategy;
   url: string;
@@ -131,6 +145,7 @@ export interface PlaybackInfo {
   durationMs: number | null;
   fileId: number;
   transcoded: boolean;
+  subtitles: SubtitleTrack[];
 }
 
 export interface CollectionDto {

@@ -46,7 +46,11 @@ describe("xmo-ruto server (integration)", () => {
 
   beforeAll(async () => {
     env = await createTestEnv();
-    makeClip(path.join(env.mediaDir, "Replay 2026-12-04 23-39-56.mkv"), { seconds: 2.5 });
+    makeClip(path.join(env.mediaDir, "Replay 2026-12-04 23-39-56.mkv"), {
+      seconds: 2.5,
+      subtitle: "Hello from the test subtitle",
+      subtitleFormat: "ass",
+    });
     makeClip(path.join(env.mediaDir, "sub", "holiday clip.mp4"), {
       seconds: 3.2,
       frequency: 660,
@@ -176,14 +180,39 @@ describe("xmo-ruto server (integration)", () => {
     expect(info.strategy).toBe("hls");
     expect(info.transcoded).toBe(false);
     expect(info.url).toBe(`/api/media/videos/${replay.id}/hls/index.m3u8`);
+    expect(info.subtitles).toEqual([
+      {
+        index: 0,
+        format: "ass",
+        language: "eng",
+        title: "English Test",
+        default: true,
+        forced: false,
+        bitmap: false,
+        url: `/api/media/videos/${replay.id}/subtitles/0`,
+      },
+    ]);
 
     const native = await env.json<PlaybackInfo>(`/api/videos/${replay.id}/playback?native=1`);
     expect(native.strategy).toBe("direct");
     expect(native.transcoded).toBe(false);
     expect(native.url).toBe(`/api/media/files/${native.fileId}/stream`);
+    expect(native.subtitles).toEqual(info.subtitles);
     const nativeStream = await env.req(native.url);
     expect(nativeStream.status).toBe(200);
     expect((await nativeStream.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+    const subtitleRes = await env.req(info.subtitles[0]!.url!);
+    expect(subtitleRes.status).toBe(200);
+    expect(subtitleRes.headers.get("content-type")).toBe("text/vtt; charset=utf-8");
+    const vtt = await subtitleRes.text();
+    expect(vtt.startsWith("WEBVTT\n\n")).toBe(true);
+    expect(vtt).toContain("Hello from the test subtitle");
+    expect(vtt).not.toMatch(/\bm 10 10 l\b/);
+    const cachedSubtitleRes = await env.req(info.subtitles[0]!.url!);
+    expect(await cachedSubtitleRes.text()).toBe(vtt);
+    expect((await env.req(`/api/media/videos/${replay.id}/subtitles/5`)).status).toBe(404);
+    expect((await env.req(`/api/media/videos/${replay.id}/subtitles/abc`)).status).toBe(404);
 
     const playlistRes = await env.req(info.url);
     expect(playlistRes.status).toBe(200);
@@ -209,6 +238,7 @@ describe("xmo-ruto server (integration)", () => {
     const info = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback`);
     expect(info.strategy).toBe("direct");
     expect(info.url).toBe(`/api/media/files/${info.fileId}/stream`);
+    expect(info.subtitles).toEqual([]);
 
     const forced = await env.json<PlaybackInfo>(`/api/videos/${other.id}/playback?forceHls=1`);
     expect(forced.strategy).toBe("hls");

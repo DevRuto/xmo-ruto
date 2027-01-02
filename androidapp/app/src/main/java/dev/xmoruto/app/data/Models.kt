@@ -148,6 +148,18 @@ data class VideoListResult(
 )
 
 @Serializable
+data class SubtitleTrackDto(
+    val index: Int = 0,
+    val format: String = "",
+    val language: String? = null,
+    val title: String? = null,
+    val default: Boolean = false,
+    val forced: Boolean = false,
+    val bitmap: Boolean = false,
+    val url: String? = null,
+)
+
+@Serializable
 data class PlaybackInfo(
     val strategy: String = "direct",
     val url: String,
@@ -157,6 +169,7 @@ data class PlaybackInfo(
     val durationMs: Long? = null,
     val fileId: Long = 0,
     val transcoded: Boolean = false,
+    val subtitles: List<SubtitleTrackDto> = emptyList(),
 )
 
 @Serializable

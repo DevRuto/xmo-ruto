@@ -4,8 +4,8 @@ Workspace for the **xmo-ruto** video library web app, its Android companion and 
 
 | Project | Folder | Summary |
 | --- | --- | --- |
-| **webapp** (xmo-ruto) | [`webapp`](webapp) | Self-hosted video library with browser playback, scrub previews, filename regex mapping, a review queue for new files, tags/filters and saved filters. "Replay deck" identity (warm graphite + amber, Bricolage Grotesque + JetBrains Mono). |
-| **androidapp** (xmo-ruto for Android) | [`androidapp`](androidapp) | Native Android companion (Kotlin + Jetpack Compose + Media3 ExoPlayer) that pairs with a running webapp and uses the same catalog: Deck, Library search/filters/saved filters, Collections, direct/HLS playback with resume sync, markers, ratings and library jobs. |
+| **webapp** (xmo-ruto) | [`webapp`](webapp) | Self-hosted video library with browser playback (including embedded subtitle tracks), scrub previews, filename regex mapping, a review queue for new files, tags/filters and saved filters. "Replay deck" identity (warm graphite + amber, Bricolage Grotesque + JetBrains Mono). |
+| **androidapp** (xmo-ruto for Android) | [`androidapp`](androidapp) | Native Android companion (Kotlin + Jetpack Compose + Media3 ExoPlayer) that pairs with a running webapp and uses the same catalog: Deck, Library search/filters/saved filters, Collections, direct/HLS playback with resume sync and embedded subtitles, markers, ratings and library jobs. |
 
 ## Working on the webapp
 

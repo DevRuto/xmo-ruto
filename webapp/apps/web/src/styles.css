@@ -416,3 +416,23 @@ input[type="range"] {
 input[type="checkbox"] {
   accent-color: #ff9f43;
 }
+
+/* Subtitles float over the picture with a soft outline instead of closed-caption boxes. */
+video::cue {
+  color: #ffffff;
+  background: transparent;
+  font-family: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 6px rgb(0 0 0 / 0.9),
+    1px 1px 0 #000,
+    -1px 1px 0 #000,
+    1px -1px 0 #000,
+    -1px -1px 0 #000;
+}
+
+/* Chromium only: make room for the custom control bar while it is visible. */
+video.player-video.player-controls-visible::-webkit-media-text-track-display {
+  transform: translateY(-5rem);
+}

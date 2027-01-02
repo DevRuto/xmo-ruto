@@ -4,7 +4,8 @@ import { JobQueue } from "../src/jobs/queue";
 import { silentLogger } from "../src/log";
 import { dctHash } from "../src/media/hash";
 import { chooseStrategy, hlsKey, hlsPlaylistForTranscode } from "../src/media/hls";
-import { parseProbeJson } from "../src/media/probe";
+import { parseProbeJson, subtitleTracksFromProbeJson } from "../src/media/probe";
+import { sanitizeWebVtt } from "../src/media/subtitles";
 import { isPartialFileName } from "../src/scanner/ignore";
 import { createTestEnv } from "./helpers";
 
@@ -63,6 +64,7 @@ describe("parseProbeJson", () => {
       container: "mp4",
       bitRate: 1234567,
       sizeBytes: 2000000,
+      subtitles: [],
     });
   });
 
@@ -97,6 +99,84 @@ describe("parseProbeJson", () => {
     );
     expect(parsed.width).toBe(320);
     expect(parsed.height).toBe(180);
+  });
+
+  it("collects subtitle tracks with language, flags and bitmap detection", () => {
+    const parsed = parseProbeJson(
+      {
+        format: { format_name: "matroska,webm", duration: "5.0" },
+        streams: [
+          { codec_type: "video", codec_name: "h264", width: 1280, height: 720 },
+          {
+            codec_type: "subtitle",
+            codec_name: "ass",
+            tags: { language: "eng", title: "Emotion - Translated by Mitsuyoshi" },
+            disposition: { default: 1 },
+          },
+          {
+            codec_type: "subtitle",
+            codec_name: "hdmv_pgs_subtitle",
+            tags: { language: "jpn" },
+            disposition: { forced: 1 },
+          },
+        ],
+      },
+      "/x/show.mkv",
+    );
+    expect(parsed.subtitles).toEqual([
+      {
+        index: 0,
+        format: "ass",
+        language: "eng",
+        title: "Emotion - Translated by Mitsuyoshi",
+        default: true,
+        forced: false,
+        bitmap: false,
+      },
+      {
+        index: 1,
+        format: "hdmv_pgs_subtitle",
+        language: "jpn",
+        title: null,
+        default: false,
+        forced: true,
+        bitmap: true,
+      },
+    ]);
+    expect(subtitleTracksFromProbeJson({ streams: [] })).toEqual([]);
+  });
+});
+
+describe("sanitizeWebVtt", () => {
+  it("drops ASS drawing cues while keeping text cues", () => {
+    const vtt = sanitizeWebVtt(
+      [
+        "WEBVTT",
+        "",
+        "00:00:00.000 --> 00:00:02.000",
+        "m 10 10 l 100 10 100 50 10 50",
+        "",
+        "00:00:01.000 --> 00:00:03.000",
+        "Hello there",
+        "m 0 0 l 5 5",
+        "",
+        "00:00:02.000 --> 00:00:04.000",
+        "Second line",
+      ].join("\r\n"),
+    );
+    expect(vtt).toBe(
+      [
+        "WEBVTT",
+        "",
+        "00:00:01.000 --> 00:00:03.000",
+        "Hello there",
+        "",
+        "00:00:02.000 --> 00:00:04.000",
+        "Second line",
+        "",
+      ].join("\n"),
+    );
+    expect(sanitizeWebVtt("")).toBe("WEBVTT\n\n");
   });
 });
 

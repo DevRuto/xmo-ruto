@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { SubtitleTrackInfo } from "@xmo/shared";
 import type { MediaEnv } from "../config";
 import { runChecked } from "./exec";
 
@@ -13,6 +14,7 @@ export interface ProbeResult {
   container: string | null;
   bitRate: number | null;
   sizeBytes: number;
+  subtitles: SubtitleTrackInfo[];
 }
 
 export interface ProbeOutput {
@@ -91,6 +93,51 @@ function resolveContainer(fileName: string | undefined, formatName: string): str
   return tokens[0] ?? null;
 }
 
+const TEXT_SUBTITLE_FORMATS = new Set([
+  "ass",
+  "ssa",
+  "subrip",
+  "srt",
+  "webvtt",
+  "mov_text",
+  "text",
+  "microdvd",
+  "jacosub",
+  "mpl2",
+  "pjs",
+  "realtext",
+  "sami",
+  "stl",
+  "subviewer",
+  "subviewer1",
+  "vplayer",
+  "ttml",
+]);
+
+function cleanTag(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
+}
+
+export function subtitleTracksFromProbeJson(json: any): SubtitleTrackInfo[] {
+  const streams: any[] = Array.isArray(json?.streams) ? json.streams : [];
+  return streams
+    .filter((stream) => stream?.codec_type === "subtitle")
+    .map((stream, index) => {
+      const format = cleanTag(stream.codec_name)?.toLowerCase() ?? "unknown";
+      return {
+        index,
+        format,
+        language: cleanTag(stream.tags?.language),
+        title: cleanTag(stream.tags?.title),
+        default: stream.disposition?.default === 1,
+        forced: stream.disposition?.forced === 1,
+        bitmap: !TEXT_SUBTITLE_FORMATS.has(format),
+      };
+    });
+}
+
 export function parseProbeJson(json: any, fileName?: string): ProbeResult {
   const format = json?.format ?? {};
   const streams: any[] = Array.isArray(json?.streams) ? json.streams : [];
@@ -115,6 +162,7 @@ export function parseProbeJson(json: any, fileName?: string): ProbeResult {
     container: resolveContainer(fileName, formatName),
     bitRate: bitRate !== null ? Math.round(bitRate) : null,
     sizeBytes,
+    subtitles: subtitleTracksFromProbeJson(json),
   };
 }
 

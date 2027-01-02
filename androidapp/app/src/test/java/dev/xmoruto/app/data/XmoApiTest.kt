@@ -330,7 +330,7 @@ class XmoApiTest {
     fun decodesPlaybackAndCollections() = runBlocking {
         enqueue(
             200,
-            """{"strategy":"hls","url":"/api/media/videos/4/hls/index.m3u8","fileId":9,"transcoded":true}""",
+            """{"strategy":"hls","url":"/api/media/videos/4/hls/index.m3u8","fileId":9,"transcoded":true,"subtitles":[{"index":0,"format":"ass","language":"eng","title":"English","default":true,"forced":false,"bitmap":false,"url":"/api/media/videos/4/subtitles/0"},{"index":1,"format":"hdmv_pgs_subtitle","language":"jpn","title":null,"default":false,"forced":false,"bitmap":true,"url":null}]}""",
         )
         enqueue(
             200,
@@ -343,6 +343,15 @@ class XmoApiTest {
         assertEquals("hls", playback.strategy)
         assertEquals("/api/media/videos/4/hls/index.m3u8", playback.url)
         assertEquals(9L, playback.fileId)
+        assertEquals(2, playback.subtitles.size)
+        assertEquals("ass", playback.subtitles[0].format)
+        assertEquals("eng", playback.subtitles[0].language)
+        assertEquals("English", playback.subtitles[0].title)
+        assertTrue(playback.subtitles[0].default)
+        assertFalse(playback.subtitles[0].bitmap)
+        assertEquals("/api/media/videos/4/subtitles/0", playback.subtitles[0].url)
+        assertTrue(playback.subtitles[1].bitmap)
+        assertNull(playback.subtitles[1].url)
         assertEquals("Late night", collection.name)
 
         val playbackRequest = takeRequest()

@@ -22,41 +22,100 @@ export interface TestEnv {
   scan(): Promise<void>;
 }
 
+const ASS_HEADER = `[Script Info]
+ScriptType: v4.00+
+PlayResX: 320
+PlayResY: 180
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Lato,18,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:02.50,Default,,0,0,0,,{\\pos(160,150)}Hello from the test subtitle
+Dialogue: 0,0:00:00.00,0:00:02.50,Default,,0,0,0,,{\\p1}m 10 10 l 100 10 100 50 10 50
+`;
+
+function makeSubtitleFile(filePath: string, text: string, format: "ass" | "srt"): string {
+  const ext = format === "ass" ? ".ass" : ".srt";
+  const subPath = `${filePath}.sub${ext}`;
+  fs.writeFileSync(
+    subPath,
+    format === "ass"
+      ? `${ASS_HEADER.replace("Hello from the test subtitle", text)}`
+      : `1\n00:00:00,000 --> 00:00:02,500\n${text}\n`,
+    "utf8",
+  );
+  return subPath;
+}
+
 export function makeClip(
   filePath: string,
-  opts: { seconds?: number; frequency?: number; container?: "mkv" | "mp4" } = {},
+  opts: {
+    seconds?: number;
+    frequency?: number;
+    container?: "mkv" | "mp4";
+    subtitle?: string;
+    subtitleFormat?: "ass" | "srt";
+    subtitleTitle?: string;
+    subtitleLanguage?: string;
+  } = {},
 ): void {
   const seconds = opts.seconds ?? 2.5;
   const frequency = opts.frequency ?? 440;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  execFileSync(
-    "ffmpeg",
-    [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      `testsrc2=size=320x180:rate=25:duration=${seconds}`,
-      "-f",
-      "lavfi",
-      "-i",
-      `sine=frequency=${frequency}:duration=${seconds}`,
-      "-c:v",
-      "libx264",
-      "-preset",
-      "ultrafast",
-      "-pix_fmt",
-      "yuv420p",
-      "-c:a",
-      "aac",
-      "-shortest",
-      filePath,
-    ],
-    { stdio: "ignore" },
-  );
+  const subPath = opts.subtitle
+    ? makeSubtitleFile(filePath, opts.subtitle, opts.subtitleFormat ?? "ass")
+    : null;
+  const args = [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    `testsrc2=size=320x180:rate=25:duration=${seconds}`,
+    "-f",
+    "lavfi",
+    "-i",
+    `sine=frequency=${frequency}:duration=${seconds}`,
+    ...(subPath ? ["-i", subPath] : []),
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    ...(subPath
+      ? [
+          "-map",
+          "2:s:0",
+          "-c:s",
+          "copy",
+          "-metadata:s:s:0",
+          `language=${opts.subtitleLanguage ?? "eng"}`,
+          "-metadata:s:s:0",
+          `title=${opts.subtitleTitle ?? "English Test"}`,
+          "-disposition:s:0",
+          "default",
+        ]
+      : []),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    ...(subPath ? [] : ["-shortest"]),
+    filePath,
+  ];
+  try {
+    execFileSync("ffmpeg", args, { stdio: "ignore" });
+  } finally {
+    if (subPath) fs.rmSync(subPath, { force: true });
+  }
 }
 
 export async function createTestEnv(

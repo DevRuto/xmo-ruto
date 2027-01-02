@@ -17,6 +17,7 @@ import {
   transcodeCacheLayout,
 } from "../media/hls";
 import { spriteSheetPath, thumbFilePath } from "../media/previews";
+import { ensureSubtitleVtt, subtitleTracksForFile } from "../media/subtitles";
 import { isPathInside } from "../paths";
 import { httpError, idParam, notFound } from "./helpers";
 
@@ -204,6 +205,46 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
       "Content-Length": String(range.end - range.start + 1),
       "Content-Range": `bytes ${range.start}-${range.end}/${total}`,
     });
+  });
+
+  app.get("/api/media/videos/:id/subtitles/:track", async (c) => {
+    const videoId = idParam(c);
+    const trackRaw = c.req.param("track");
+    if (!/^\d+$/.test(trackRaw)) throw notFound("Subtitle track not found");
+    const trackIndex = Number(trackRaw);
+    const pf = getPrimaryFile(ctx.db, videoId);
+    if (!pf) throw notFound("Video not found");
+    if (!pf.file) throw httpError(404, "No playable file is present for this video");
+    const track = subtitleTracksForFile(pf.file)[trackIndex];
+    if (!track) throw notFound("Subtitle track not found");
+    if (track.bitmap) throw httpError(415, "Bitmap subtitles cannot be converted to WebVTT");
+    try {
+      const vtt = await ensureSubtitleVtt({
+        config: ctx.config,
+        env: ctx.env,
+        videoId,
+        file: pf.file,
+        trackIndex,
+        signal: c.req.raw.signal,
+      });
+      const buf = Buffer.from(vtt, "utf8");
+      return new Response(new Uint8Array(buf), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/vtt; charset=utf-8",
+          "Content-Length": String(buf.length),
+          "Cache-Control": "private, no-cache",
+        },
+      });
+    } catch (err: any) {
+      const status = typeof err?.status === "number" ? err.status : 500;
+      if (status >= 500) {
+        ctx.log.warn(
+          `Subtitle conversion failed for video ${videoId} track ${trackIndex}: ${err?.message ?? err}`,
+        );
+      }
+      throw httpError(status, err?.message ?? "Failed to prepare subtitles");
+    }
   });
 
   app.get("/api/media/videos/:id/hls/:name", async (c) => {

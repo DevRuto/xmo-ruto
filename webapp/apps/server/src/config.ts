@@ -81,6 +81,7 @@ export const dataPaths = {
   thumbs: (dataDir: string) => path.join(dataDir, "thumbs"),
   sprites: (dataDir: string) => path.join(dataDir, "sprites"),
   hls: (dataDir: string) => path.join(dataDir, "cache", "hls"),
+  subtitles: (dataDir: string) => path.join(dataDir, "cache", "subtitles"),
   trash: (dataDir: string) => path.join(dataDir, "trash"),
   creatorImages: (dataDir: string) => path.join(dataDir, "creator-images"),
   tmp: (dataDir: string) => path.join(dataDir, "tmp"),

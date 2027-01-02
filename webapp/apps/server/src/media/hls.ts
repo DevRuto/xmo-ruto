@@ -6,6 +6,7 @@ import type { PlaybackInfo, PlaybackStrategy } from "@xmo/shared";
 import { type AppConfig, dataPaths, type MediaEnv } from "../config";
 import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
+import { playbackSubtitleTracks } from "./subtitles";
 
 export interface PrimaryFile {
   video: any;
@@ -553,6 +554,7 @@ export function buildPlaybackInfo(
     durationMs: pf.video.duration_ms === null ? null : Number(pf.video.duration_ms),
     fileId: Number(pf.file.id),
     transcoded: transcode,
+    subtitles: playbackSubtitleTracks(videoId, pf.file),
   };
 }
 

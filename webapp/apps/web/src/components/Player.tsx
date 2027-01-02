@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { spriteFrameAt, type VideoDetail } from "@xmo/shared";
+import { type SubtitleTrack, spriteFrameAt, type VideoDetail } from "@xmo/shared";
 import type Hls from "hls.js";
 import {
+  Captions,
+  Check,
   Maximize,
   Pause,
   PictureInPicture2,
@@ -17,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -33,6 +36,29 @@ export interface PlayerHandle {
 
 const HIDE_DELAY_MS = 2600;
 
+function subtitleLanguageName(code: string | null): string | null {
+  if (!code) return null;
+  const normalized = code.trim().toLowerCase();
+  if (!normalized || normalized === "und") return null;
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(normalized) ?? normalized;
+  } catch {
+    return normalized.toUpperCase();
+  }
+}
+
+function subtitleDisplay(track: SubtitleTrack): { name: string; meta: string } {
+  const language = subtitleLanguageName(track.language);
+  const name = track.title || language || "Subtitle";
+  const meta = [
+    track.title && language ? language : null,
+    track.format.toUpperCase(),
+    track.forced ? "Forced" : null,
+    track.bitmap ? "Bitmap" : null,
+  ].filter(Boolean);
+  return { name, meta: meta.join(" · ") };
+}
+
 export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function Player(
   { video },
   ref,
@@ -46,10 +72,6 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const { data: settings } = useSettings();
   const { muted: globalMuted } = usePrefs();
 
-  useEffect(() => {
-    setForceHls(false);
-  }, [video.id]);
-
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,12 +83,66 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const [showResume, setShowResume] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [hover, setHover] = useState<{ x: number; timeMs: number } | null>(null);
+  const [selectedSubtitle, setSelectedSubtitle] = useState<number | null | undefined>(undefined);
+  const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false);
+
+  const subtitles = useMemo(() => playbackQuery.data?.subtitles ?? [], [playbackQuery.data]);
+  const selectableSubtitles = useMemo(() => subtitles.filter((track) => track.url), [subtitles]);
+  const activeSubtitle = selectedSubtitle ?? null;
+  const activeSubtitleTrack =
+    selectableSubtitles.find((track) => track.index === activeSubtitle) ?? null;
 
   const endedRef = useRef(false);
   const playedRef = useRef(false);
   const lastSavedRef = useRef(0);
   const draggingRef = useRef(false);
   const resumeTimerRef = useRef<number | null>(null);
+  const subtitleMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setForceHls(false);
+    setSelectedSubtitle(undefined);
+    setSubtitleMenuOpen(false);
+  }, [video.id]);
+
+  useEffect(() => {
+    if (!playbackQuery.data) return;
+    setSelectedSubtitle((current) => {
+      if (current !== undefined) return current;
+      const preferred = playbackQuery.data?.subtitles.find((track) => track.url && track.default);
+      return preferred ? preferred.index : null;
+    });
+  }, [playbackQuery.data]);
+
+  const applySubtitleMode = useCallback(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    selectableSubtitles.forEach((track, index) => {
+      const textTrack = el.textTracks[index];
+      if (!textTrack) return;
+      textTrack.mode = track.index === selectedSubtitle ? "showing" : "disabled";
+    });
+  }, [selectableSubtitles, selectedSubtitle]);
+
+  useEffect(() => {
+    applySubtitleMode();
+  }, [applySubtitleMode, playbackQuery.data]);
+
+  useEffect(() => {
+    if (!subtitleMenuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!subtitleMenuRef.current?.contains(event.target as Node)) setSubtitleMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSubtitleMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [subtitleMenuOpen]);
 
   const persistProgress = useCallback(
     (completed: boolean, keepalive = false) => {
@@ -307,13 +383,13 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   }, [seekTo]);
 
   useEffect(() => {
-    if (!playing) {
+    if (!playing || subtitleMenuOpen) {
       setControlsVisible(true);
       return;
     }
     const timer = window.setTimeout(() => setControlsVisible(false), HIDE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [playing, controlsVisible]);
+  }, [playing, controlsVisible, subtitleMenuOpen]);
 
   const wakeControls = () => {
     if (!controlsVisible) setControlsVisible(true);
@@ -322,6 +398,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
   const handleLoadedMetadata = () => {
     const el = videoRef.current;
     if (!el) return;
+    applySubtitleMode();
     const mediaMs = Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : 0;
     const ms = Math.max(mediaMs, video.durationMs ?? 0);
     setDurationMs(ms);
@@ -466,7 +543,7 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
       className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-black fullscreen:aspect-auto fullscreen:h-screen fullscreen:rounded-none"
       onMouseMove={wakeControls}
       onMouseLeave={() => {
-        if (playing) setControlsVisible(false);
+        if (playing && !subtitleMenuOpen) setControlsVisible(false);
         if (!draggingRef.current) setHover(null);
       }}
     >
@@ -475,7 +552,10 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
         poster={thumbnailUrl(video) ?? undefined}
         playsInline
         preload="metadata"
-        className="h-full w-full object-contain"
+        className={cn(
+          "player-video h-full w-full object-contain",
+          controlsVisible && "player-controls-visible",
+        )}
         onClick={togglePlay}
         onLoadedMetadata={handleLoadedMetadata}
         onDurationChange={handleDurationChange}
@@ -492,7 +572,20 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
           setVolume(el.volume);
           if (!globalMuted) setMuted(el.muted);
         }}
-      />
+      >
+        {selectableSubtitles.map((track) => {
+          const { name, meta } = subtitleDisplay(track);
+          return (
+            <track
+              key={track.index}
+              kind="subtitles"
+              src={track.url ?? undefined}
+              srcLang={track.language ?? "und"}
+              label={meta ? `${name} (${meta})` : name}
+            />
+          );
+        })}
+      </video>
 
       {fatalError ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center">
@@ -673,6 +766,85 @@ export const Player = forwardRef<PlayerHandle, { video: VideoDetail }>(function 
               {formatDuration(effectiveDuration || null)}
             </span>
             <span className="flex-1" />
+            {subtitles.length > 0 && (
+              <div className="relative" ref={subtitleMenuRef}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className={cn(
+                    "hover:bg-white/15",
+                    activeSubtitleTrack ? "text-indigo-300" : "text-zinc-200",
+                  )}
+                  onClick={() => setSubtitleMenuOpen((open) => !open)}
+                  aria-label="Subtitles"
+                  aria-haspopup="menu"
+                  aria-expanded={subtitleMenuOpen}
+                  title={
+                    activeSubtitleTrack
+                      ? `Subtitles: ${subtitleDisplay(activeSubtitleTrack).name}`
+                      : "Subtitles"
+                  }
+                >
+                  <Captions className="h-4 w-4" />
+                </Button>
+                {subtitleMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute bottom-full right-0 z-40 mb-2 w-72 rounded-xl border border-line bg-surface-2 p-2 shadow-2xl shadow-black/50"
+                  >
+                    <div className="label px-2 pb-1">Subtitles</div>
+                    <div className="max-h-64 overflow-y-auto">
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={activeSubtitle === null}
+                        onClick={() => {
+                          setSelectedSubtitle(null);
+                          setSubtitleMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-zinc-200 transition-colors hover:bg-surface-3"
+                      >
+                        <span className="min-w-0 flex-1">Off</span>
+                        {activeSubtitle === null && (
+                          <Check className="h-4 w-4 shrink-0 text-indigo-300" />
+                        )}
+                      </button>
+                      {subtitles.map((track) => {
+                        const { name, meta } = subtitleDisplay(track);
+                        const active = activeSubtitle === track.index;
+                        const disabled = !track.url;
+                        return (
+                          <button
+                            key={track.index}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            disabled={disabled}
+                            onClick={() => {
+                              setSelectedSubtitle(track.index);
+                              setSubtitleMenuOpen(false);
+                            }}
+                            className={cn(
+                              "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors",
+                              disabled ? "cursor-not-allowed opacity-40" : "hover:bg-surface-3",
+                              active ? "text-white" : "text-zinc-200",
+                            )}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px]">{name}</span>
+                              <span className="block truncate font-mono text-[10px] uppercase tracking-[0.06em] text-zinc-500">
+                                {disabled ? `Not supported in browser · ${meta}` : meta}
+                              </span>
+                            </span>
+                            {active && <Check className="h-4 w-4 shrink-0 text-indigo-300" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
