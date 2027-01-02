@@ -12,42 +12,64 @@ import {
   recoverMisakaState,
   relinkMissingMisakaFiles,
 } from "../media/misaka";
-import { badRequest, idParam, jsonBody, notFound } from "./helpers";
+import { badRequest, httpError, idParam, jsonBody, notFound } from "./helpers";
 
 const relinkSchema = z.object({
   videoIds: z.array(z.number().int().positive()).max(1000).optional(),
 });
+
+let checkRunning = false;
+let relinkRunning = false;
 
 export function registerMisakaRoutes(app: Hono, ctx: AppContext): void {
   app.get("/api/misaka/status", (c) => c.json(getMisakaStatus(ctx.db, ctx.config)));
 
   app.get("/api/misaka/overview", (c) => c.json(getMisakaOverview(ctx.db, ctx.config)));
 
-  app.post("/api/misaka/check", (c) => {
+  app.post("/api/misaka/check", async (c) => {
     if (!ctx.config.misakaDir && !getMisakaRoot(ctx.db)) {
       throw badRequest("Misaka storage is not configured on the server (XMO_MISAKA_DIR)");
     }
-    const { report, changed } = recoverMisakaState(
-      { db: ctx.db, config: ctx.config, log: ctx.log },
-      { reason: "manual" },
-    );
-    if (changed) ctx.bus.publish({ type: "library" });
-    return c.json(report);
+    if (checkRunning) throw httpError(409, "A Misaka check is already running");
+    checkRunning = true;
+    try {
+      const { report, changed } = await recoverMisakaState(
+        { db: ctx.db, config: ctx.config, log: ctx.log },
+        { reason: "manual" },
+      );
+      if (changed) ctx.bus.publish({ type: "library" });
+      return c.json(report);
+    } finally {
+      checkRunning = false;
+    }
   });
 
   app.post("/api/misaka/relink", async (c) => {
     if (!ctx.config.misakaDir) {
       throw badRequest("Misaka storage is not configured on the server (XMO_MISAKA_DIR)");
     }
-    const body = await jsonBody(c, relinkSchema);
-    const result = await relinkMissingMisakaFiles(ctx.db, ctx.config, { videoIds: body.videoIds });
-    if (result.relinked.length) ctx.bus.publish({ type: "library" });
-    return c.json(result);
+    if (checkRunning || relinkRunning) {
+      throw httpError(409, "Another Misaka operation is already running");
+    }
+    relinkRunning = true;
+    try {
+      const body = await jsonBody(c, relinkSchema);
+      const result = await relinkMissingMisakaFiles(ctx.db, ctx.config, {
+        videoIds: body.videoIds,
+      });
+      if (result.relinked.length) ctx.bus.publish({ type: "library" });
+      return c.json(result);
+    } finally {
+      relinkRunning = false;
+    }
   });
 
   app.post("/api/videos/:id/move-to-misaka", (c) => {
     if (!ctx.config.misakaDir) {
       throw badRequest("Misaka storage is not configured on the server (XMO_MISAKA_DIR)");
+    }
+    if (checkRunning || relinkRunning) {
+      throw httpError(409, "A Misaka check or relink is running; try again shortly");
     }
     const id = idParam(c);
     const video = getVideoSummary(ctx.db, id);
@@ -65,6 +87,9 @@ export function registerMisakaRoutes(app: Hono, ctx: AppContext): void {
   app.post("/api/creators/:id/move-to-misaka", (c) => {
     if (!ctx.config.misakaDir) {
       throw badRequest("Misaka storage is not configured on the server (XMO_MISAKA_DIR)");
+    }
+    if (checkRunning || relinkRunning) {
+      throw httpError(409, "A Misaka check or relink is running; try again shortly");
     }
     const id = idParam(c);
     if (!getCreator(ctx.db, id)) throw notFound("Creator not found");

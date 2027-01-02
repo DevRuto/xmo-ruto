@@ -14,11 +14,11 @@ import type { AppContext } from "../bootstrap";
 import {
   countUsers,
   createSession,
-  createUser,
+  createUserAsync,
   deleteOtherSessions,
   deleteSessionByToken,
-  updateUserPassword,
-  verifyCredentials,
+  updateUserPasswordAsync,
+  verifyCredentialsAsync,
 } from "../db/auth";
 import { conflict, httpError, jsonBody } from "./helpers";
 
@@ -53,9 +53,10 @@ export function registerAuthRoutes(app: Hono, ctx: AppContext): void {
       throw conflict("Setup already completed — sign in instead");
     }
     const body = await jsonBody(c, credentialsSchema);
-    let user: ReturnType<typeof createUser>;
+    if (countUsers(ctx.db) > 0) throw conflict("Setup already completed — sign in instead");
+    let user: Awaited<ReturnType<typeof createUserAsync>>;
     try {
-      user = createUser(ctx.db, body.username, body.password);
+      user = await createUserAsync(ctx.db, body.username, body.password);
     } catch (err) {
       if (countUsers(ctx.db) > 0) throw conflict("Setup already completed — sign in instead");
       throw err;
@@ -68,7 +69,7 @@ export function registerAuthRoutes(app: Hono, ctx: AppContext): void {
 
   app.post("/api/auth/login", async (c) => {
     const body = await jsonBody(c, credentialsSchema);
-    const user = verifyCredentials(ctx.db, body.username, body.password);
+    const user = await verifyCredentialsAsync(ctx.db, body.username, body.password);
     if (!user) throw httpError(401, "Invalid username or password");
     const session = createSession(ctx.db, user.id);
     setSessionCookie(c, session.token);
@@ -91,9 +92,9 @@ export function registerAuthRoutes(app: Hono, ctx: AppContext): void {
   app.post("/api/auth/password", async (c) => {
     const auth = requireAccountAuth(c);
     const body = await jsonBody(c, passwordChangeSchema);
-    const verified = verifyCredentials(ctx.db, auth.user.username, body.currentPassword);
+    const verified = await verifyCredentialsAsync(ctx.db, auth.user.username, body.currentPassword);
     if (!verified) throw httpError(400, "Current password is incorrect");
-    updateUserPassword(ctx.db, auth.user.id, body.newPassword);
+    await updateUserPasswordAsync(ctx.db, auth.user.id, body.newPassword);
     deleteOtherSessions(ctx.db, auth.user.id, auth.sessionId);
     return c.json({ ok: true });
   });

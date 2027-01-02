@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { AppContext } from "../bootstrap";
 import { dataPaths } from "../config";
 import {
@@ -16,6 +17,7 @@ import {
 import { badRequest, conflict, idParam, notFound } from "./helpers";
 
 const MAX_APK_BYTES = 300 * 1024 * 1024;
+const MAX_APK_FORM_BYTES = MAX_APK_BYTES + 4 * 1024 * 1024;
 
 function isUploadedFile(value: unknown): value is File {
   return (
@@ -42,7 +44,7 @@ export function registerAndroidRoutes(app: Hono, ctx: AppContext): void {
     return c.json(release);
   });
 
-  app.post("/api/android/releases", async (c) => {
+  app.post("/api/android/releases", bodyLimit({ maxSize: MAX_APK_FORM_BYTES }), async (c) => {
     let form: Record<string, string | File | (string | File)[]>;
     try {
       form = (await c.req.parseBody()) as typeof form;

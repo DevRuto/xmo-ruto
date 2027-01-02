@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import {
@@ -33,6 +34,8 @@ import {
   saveCreatorImage,
 } from "../media/creatorImages";
 import { badRequest, conflict, idParam, isUniqueError, jsonBody, notFound } from "./helpers";
+
+const MAX_CREATOR_IMAGE_BODY_BYTES = 10 * 1024 * 1024;
 
 const colorSchema = z
   .string()
@@ -229,30 +232,34 @@ export function registerTaxonomyRoutes(app: Hono, ctx: AppContext): void {
     }
   });
 
-  app.put("/api/creators/:id/image", async (c) => {
-    const id = idParam(c);
-    const current = getCreator(ctx.db, id);
-    if (!current) throw notFound("Creator not found");
-    const bytes = await readCreatorImageBytes(c);
-    if (bytes.byteLength > MAX_CREATOR_IMAGE_BYTES) {
-      throw badRequest("Image is too large (max 5 MB)");
-    }
-    const mime = detectImageMime(bytes);
-    if (!mime) throw badRequest("Unsupported image (use JPEG, PNG, WebP or GIF)");
-    const imageKey = creatorImageKey(bytes, mime);
-    await saveCreatorImage(ctx.config, id, imageKey, bytes);
-    try {
-      ctx.db.prepare("UPDATE creators SET image_key = ? WHERE id = ?").run(imageKey, id);
-    } catch (err) {
-      await deleteCreatorImageFile(ctx.config, id, imageKey);
-      throw err;
-    }
-    if (current.imageKey && current.imageKey !== imageKey) {
-      await deleteCreatorImageFile(ctx.config, id, current.imageKey);
-    }
-    ctx.bus.publish({ type: "library" });
-    return c.json(getCreator(ctx.db, id));
-  });
+  app.put(
+    "/api/creators/:id/image",
+    bodyLimit({ maxSize: MAX_CREATOR_IMAGE_BODY_BYTES }),
+    async (c) => {
+      const id = idParam(c);
+      const current = getCreator(ctx.db, id);
+      if (!current) throw notFound("Creator not found");
+      const bytes = await readCreatorImageBytes(c);
+      if (bytes.byteLength > MAX_CREATOR_IMAGE_BYTES) {
+        throw badRequest("Image is too large (max 5 MB)");
+      }
+      const mime = detectImageMime(bytes);
+      if (!mime) throw badRequest("Unsupported image (use JPEG, PNG, WebP or GIF)");
+      const imageKey = creatorImageKey(bytes, mime);
+      await saveCreatorImage(ctx.config, id, imageKey, bytes);
+      try {
+        ctx.db.prepare("UPDATE creators SET image_key = ? WHERE id = ?").run(imageKey, id);
+      } catch (err) {
+        await deleteCreatorImageFile(ctx.config, id, imageKey);
+        throw err;
+      }
+      if (current.imageKey && current.imageKey !== imageKey) {
+        await deleteCreatorImageFile(ctx.config, id, current.imageKey);
+      }
+      ctx.bus.publish({ type: "library" });
+      return c.json(getCreator(ctx.db, id));
+    },
+  );
 
   app.delete("/api/creators/:id/image", async (c) => {
     const id = idParam(c);

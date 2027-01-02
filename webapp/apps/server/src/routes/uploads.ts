@@ -12,6 +12,7 @@ import { addRoot, findRootByPath, getSettings } from "../db/misc";
 import { quickHash } from "../media/hash";
 import { isPartialFileName } from "../scanner/ignore";
 import { registerDiscoveredFile } from "../scanner/register";
+import { suppressWatchPath } from "../scanner/suppress";
 import { badRequest, httpError } from "./helpers";
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024;
@@ -89,7 +90,9 @@ export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
       },
     });
     try {
-      await pipeline(Readable.fromWeb(body as never), counter, fs.createWriteStream(tempPath));
+      await pipeline(Readable.fromWeb(body as never), counter, fs.createWriteStream(tempPath), {
+        signal: c.req.raw.signal,
+      });
     } catch (err) {
       await fs.promises.unlink(tempPath).catch(() => {});
       if (err instanceof HTTPException) throw err;
@@ -111,6 +114,7 @@ export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
     }
 
     const destination = uniqueDestination(uploadsDir, fileName);
+    suppressWatchPath(destination);
     fs.renameSync(tempPath, destination);
 
     let result: ReturnType<typeof registerDiscoveredFile>;

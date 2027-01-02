@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { availableParallelism } from "node:os";
 import type { FilenameMappingRule, LibraryRootDto } from "@xmo/shared";
 import type { AppConfig, MediaEnv } from "../config";
 import { type Db, nowIso } from "../db/database";
@@ -206,6 +207,7 @@ export async function runScan(
     const files = await walkMediaFiles(root.path, {
       onWarning: (message) => log.warn(message),
       extraPatterns: settings.ignorePatterns,
+      signal: ctx.signal,
     });
     rootWalks.push({ root, files });
     summary.roots++;
@@ -250,16 +252,17 @@ export async function runScan(
       try {
         const existing = byPath.get(walked.path);
         if (!existing && findPendingByPath(db, walked.path)) continue;
+        if (
+          existing &&
+          existing.status === "present" &&
+          existing.quick_hash !== null &&
+          existing.size_bytes === walked.size &&
+          existing.mtime_ms === walked.mtimeMs
+        ) {
+          continue;
+        }
         const hash = await quickHash(walked.path, walked.size);
         if (existing) {
-          if (
-            existing.status === "present" &&
-            existing.quick_hash === hash &&
-            existing.size_bytes === walked.size &&
-            existing.mtime_ms === walked.mtimeMs
-          ) {
-            continue;
-          }
           const outcome = await handleChangedFile({
             db,
             config,
@@ -331,7 +334,10 @@ export async function runScan(
       );
     }
   };
-  const workerCount = Math.max(1, Math.min(2, totalPreview));
+  const workerCount = Math.max(
+    1,
+    Math.min(2, Math.max(1, availableParallelism() - 1), totalPreview),
+  );
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
   try {

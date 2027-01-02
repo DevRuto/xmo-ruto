@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import type { AppConfig, MediaEnv } from "../config";
 import type { Db } from "../db/database";
 import { getSettings } from "../db/misc";
@@ -28,8 +29,9 @@ export interface HandlerDeps {
   bus: EventBus;
 }
 
-const PROBE_CONCURRENCY = 5;
-const PREVIEW_CONCURRENCY = 5;
+const CPU_COUNT = Math.max(1, availableParallelism());
+const PROBE_CONCURRENCY = Math.max(1, Math.min(5, CPU_COUNT));
+const PREVIEW_CONCURRENCY = Math.max(1, Math.min(5, CPU_COUNT - 1));
 
 async function runPool<T>(
   items: readonly T[],

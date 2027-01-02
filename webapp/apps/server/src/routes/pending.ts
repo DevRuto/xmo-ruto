@@ -67,8 +67,8 @@ export function registerPendingRoutes(app: Hono, ctx: AppContext): void {
     return c.json(listPendingFiles(ctx.db, includeIgnored));
   });
 
-  app.post("/api/pending/reparse", (c) => {
-    const updated = reparsePendingFiles(ctx.db, getSettings(ctx.db).filenameRules);
+  app.post("/api/pending/reparse", async (c) => {
+    const updated = await reparsePendingFiles(ctx.db, getSettings(ctx.db).filenameRules);
     ctx.bus.publish({ type: "library" });
     return c.json({ updated });
   });
@@ -86,7 +86,12 @@ export function registerPendingRoutes(app: Hono, ctx: AppContext): void {
     );
     const accepted: PendingFileDto[] = [];
     const videoIds: number[] = [];
+    let processed = 0;
     for (const item of pending) {
+      if (processed > 0 && processed % 25 === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      processed++;
       let result: ReturnType<typeof acceptPendingFile> = null;
       try {
         result = acceptPendingFile(ctx.db, item.id);

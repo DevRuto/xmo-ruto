@@ -20,6 +20,7 @@ export interface WalkOptions {
   onWarning?: (message: string) => void;
   /** Extra glob patterns from settings (matched against names / root-relative paths). */
   extraPatterns?: string[];
+  signal?: AbortSignal;
 }
 
 /** Recursively lists candidate video files under rootPath, skipping partial and ignored files. */
@@ -34,6 +35,7 @@ export async function walkMediaFiles(
   const results: WalkedFile[] = [];
 
   async function walk(dir: string): Promise<void> {
+    opts.signal?.throwIfAborted();
     let entries: import("node:fs").Dirent[];
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -43,6 +45,7 @@ export async function walkMediaFiles(
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
+      opts.signal?.throwIfAborted();
       const name = entry.name;
       if (name.startsWith(".")) continue;
       if (entry.isSymbolicLink()) continue;

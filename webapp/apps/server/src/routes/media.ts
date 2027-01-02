@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import type { SpriteMeta } from "@xmo/shared";
 import type { Hono } from "hono";
 import type { AppContext } from "../bootstrap";
-import { listRoots } from "../db/misc";
+import { listRootPaths } from "../db/misc";
 import { creatorImagePath, imageMimeForKey } from "../media/creatorImages";
 import {
   ensureHlsPlaylist,
@@ -68,7 +68,7 @@ function streamFileResponse(
   status: number,
   headers: Record<string, string>,
 ): Response {
-  const stream = fs.createReadStream(filePath, { start, end });
+  const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 1024 * 1024 });
   const body = Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
   return new Response(body, { status, headers });
 }
@@ -158,8 +158,8 @@ export function registerMediaRoutes(app: Hono, ctx: AppContext): void {
       )
       .get(fileId) as any;
     if (!row || row.deleted_at) throw notFound("File not found");
-    const roots = listRoots(ctx.db);
-    if (!roots.some((root) => isPathInside(root.path, row.path))) {
+    const roots = listRootPaths(ctx.db);
+    if (!roots.some((root) => isPathInside(root, row.path))) {
       throw notFound("File is not inside a library root");
     }
     let stat: fs.Stats;

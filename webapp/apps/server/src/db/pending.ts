@@ -187,18 +187,29 @@ function mappingUpdate(db: Db, id: number, mapping: FilenameMappingResult, now: 
   );
 }
 
+const REPARSE_CHUNK_SIZE = 200;
+
 /** Re-applies the current filename rules to pending files that have not been edited by hand. */
-export function reparsePendingFiles(db: Db, rules: readonly FilenameMappingRule[]): number {
+export async function reparsePendingFiles(
+  db: Db,
+  rules: readonly FilenameMappingRule[],
+): Promise<number> {
   const rows = db
     .prepare("SELECT id, path FROM pending_files WHERE ignored = 0 AND edited = 0")
     .all() as { id: number; path: string }[];
   if (!rows.length) return 0;
   const now = nowIso();
-  transaction(db, () => {
-    for (const row of rows) {
-      mappingUpdate(db, Number(row.id), applyFilenameMapping(row.path, rules), now);
+  for (let index = 0; index < rows.length; index += REPARSE_CHUNK_SIZE) {
+    const chunk = rows.slice(index, index + REPARSE_CHUNK_SIZE);
+    transaction(db, () => {
+      for (const row of chunk) {
+        mappingUpdate(db, Number(row.id), applyFilenameMapping(row.path, rules), now);
+      }
+    });
+    if (index + REPARSE_CHUNK_SIZE < rows.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
-  });
+  }
   return rows.length;
 }
 

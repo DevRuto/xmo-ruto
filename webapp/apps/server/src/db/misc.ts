@@ -88,6 +88,12 @@ function rowToRoot(row: any): LibraryRootDto {
   };
 }
 
+export function listRootPaths(db: Db): string[] {
+  return (db.prepare("SELECT path FROM library_roots ORDER BY id").all() as { path: string }[]).map(
+    (row) => row.path,
+  );
+}
+
 export function listRoots(db: Db): LibraryRootDto[] {
   const rows = db
     .prepare("SELECT * FROM library_roots ORDER BY name COLLATE NOCASE, id")

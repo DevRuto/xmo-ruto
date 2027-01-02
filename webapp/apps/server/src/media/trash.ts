@@ -3,10 +3,11 @@ import path from "node:path";
 import type { TrashItemDto } from "@xmo/shared";
 import { type AppConfig, dataPaths } from "../config";
 import { type Db, nowIso, transaction } from "../db/database";
-import { listRoots } from "../db/misc";
+import { listRootPaths } from "../db/misc";
 import { deleteVideoRecord, hydrateVideos, toFileDto } from "../db/videos";
 import type { Logger } from "../log";
 import { isPathInside } from "../paths";
+import { suppressWatchPath } from "../scanner/suppress";
 
 interface TrashFileRow {
   id: number;
@@ -162,7 +163,7 @@ export async function deleteVideoPermanently(
   const video = db.prepare("SELECT id FROM videos WHERE id = ?").get(videoId);
   if (!video) return false;
 
-  const roots = listRoots(db).map((root) => root.path);
+  const roots = listRootPaths(db);
   const trashRoot = dataPaths.trash(config.dataDir);
   const files = db
     .prepare("SELECT id, path, status, trash_path FROM files WHERE video_id = ?")
@@ -182,6 +183,7 @@ export async function deleteVideoPermanently(
         log?.warn(`Skipped deleting file outside managed storage: ${target.path}`);
         continue;
       }
+      suppressWatchPath(target.path);
       try {
         await fs.promises.unlink(target.path);
       } catch (error: any) {

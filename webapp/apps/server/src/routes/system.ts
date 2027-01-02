@@ -29,7 +29,7 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
     ]);
     const health: HealthDto = {
       ok: true,
-      version: "0.20.0",
+      version: "0.20.1",
       dbVersion: latestSchemaVersion,
       ffmpeg,
       ffprobe,
@@ -51,7 +51,7 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
       ctx.onSettingsChanged?.();
     }
     if (body.filenameRules !== undefined) {
-      reparsePendingFiles(ctx.db, settings.filenameRules);
+      await reparsePendingFiles(ctx.db, settings.filenameRules);
       ctx.bus.publish({ type: "library" });
     }
     return c.json(settings);
@@ -83,22 +83,30 @@ export function registerSystemRoutes(app: Hono, ctx: AppContext): void {
         closed = true;
         unsubscribe();
       });
-      const hello: ServerEvent = { type: "hello" };
-      await stream.writeSSE({ event: "message", data: JSON.stringify(hello) });
-      unsubscribe = ctx.bus.subscribe((event) => {
-        if (closed) return;
-        void stream.writeSSE({ event: "message", data: JSON.stringify(event) }).catch(() => {
-          closed = true;
-        });
-      });
-      while (!closed) {
-        await stream.sleep(15000);
-        if (closed) break;
-        try {
-          await stream.writeSSE({ event: "ping", data: "{}" });
-        } catch {
-          closed = true;
+      try {
+        const hello: ServerEvent = { type: "hello" };
+        await stream.writeSSE({ event: "message", data: JSON.stringify(hello) });
+        if (!closed) {
+          unsubscribe = ctx.bus.subscribe((event) => {
+            if (closed) return;
+            void stream.writeSSE({ event: "message", data: JSON.stringify(event) }).catch(() => {
+              closed = true;
+              unsubscribe();
+            });
+          });
         }
+        while (!closed) {
+          await stream.sleep(15000);
+          if (closed) break;
+          try {
+            await stream.writeSSE({ event: "ping", data: "{}" });
+          } catch {
+            closed = true;
+          }
+        }
+      } finally {
+        closed = true;
+        unsubscribe();
       }
     });
   });

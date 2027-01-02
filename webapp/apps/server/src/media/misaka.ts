@@ -24,7 +24,8 @@ import {
 import type { JobContext } from "../jobs/queue";
 import type { Logger } from "../log";
 import { isPathInside, samePath } from "../paths";
-import { quickHash, quickHashSync } from "./hash";
+import { suppressWatchPath } from "../scanner/suppress";
+import { quickHash } from "./hash";
 
 interface PresentFileRow {
   id: number;
@@ -225,14 +226,6 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-function pathExistsSync(target: string): boolean {
-  try {
-    return fs.statSync(target).isFile();
-  } catch {
-    return false;
-  }
-}
-
 function dbPathTaken(db: Db, candidate: string, exceptFileId?: number): boolean {
   const row =
     exceptFileId === undefined
@@ -382,108 +375,125 @@ export async function moveVideosToMisaka(
   const warnings: string[] = [];
   let completedBytes = 0;
   let moved = 0;
+  const heldDestinations = new Set<string>();
+  for (const item of planned) {
+    if (item.destination) heldDestinations.add(item.destination);
+  }
 
-  for (let index = 0; index < planned.length; index++) {
-    ctx.throwIfAborted();
-    const item = planned[index]!;
-    const { file, relative, moveId } = item;
-    const source = file.path;
-    const baseName = path.basename(source);
-    const label = `Moving to Misaka ${index + 1}/${planned.length} — ${baseName}`;
-    ctx.progress(totalBytes ? completedBytes / totalBytes : 0, label, [source]);
+  try {
+    for (let index = 0; index < planned.length; index++) {
+      ctx.throwIfAborted();
+      const item = planned[index]!;
+      const { file, relative, moveId } = item;
+      const source = file.path;
+      const baseName = path.basename(source);
+      const label = `Moving to Misaka ${index + 1}/${planned.length} — ${baseName}`;
+      ctx.progress(totalBytes ? completedBytes / totalBytes : 0, label, [source]);
 
-    let destination = item.destination;
-    try {
-      if (!relative || !destination) {
-        finishMisakaMove(db, moveId, "failed", "Path is outside its library root");
-        errors.push(`${baseName}: path is outside its library root`);
-        continue;
-      }
-      updateMisakaMove(db, moveId, { status: "copying", startedAt: nowIso(), error: null });
-
-      const tempPath = path.join(
-        path.dirname(destination),
-        `.xmo-misaka-${file.id}-${Date.now()}.${Math.random().toString(36).slice(2, 8)}.part`,
-      );
-      let stat: fs.Stats;
+      let destination = item.destination;
       try {
-        stat = await fs.promises.stat(source);
-        if (!stat.isFile()) throw new Error("source is not a file");
-      } catch (error: any) {
-        const message = `source unavailable (${error?.message ?? error})`;
-        finishMisakaMove(db, moveId, "failed", message);
-        errors.push(`${baseName}: ${message}`);
-        continue;
-      }
-
-      try {
-        await fs.promises.mkdir(path.dirname(destination), { recursive: true });
-        const baseBytes = completedBytes;
-        await copyWithProgress(source, tempPath, ctx.signal, (copied) => {
-          if (!totalBytes) return;
-          const fraction = Math.min(0.999, (baseBytes + Math.min(copied, stat.size)) / totalBytes);
-          ctx.progress(fraction, label, [source]);
-        });
-        ctx.throwIfAborted();
-
-        const copiedStat = await fs.promises.stat(tempPath);
-        if (copiedStat.size !== stat.size) {
-          throw new Error(`size mismatch (${copiedStat.size} != ${stat.size})`);
+        if (!relative || !destination) {
+          finishMisakaMove(db, moveId, "failed", "Path is outside its library root");
+          errors.push(`${baseName}: path is outside its library root`);
+          continue;
         }
-        if (file.quick_hash) {
-          const copiedHash = await quickHash(tempPath, copiedStat.size);
-          if (copiedHash !== file.quick_hash) throw new Error("quick hash mismatch");
-        }
+        updateMisakaMove(db, moveId, { status: "copying", startedAt: nowIso(), error: null });
 
-        if (dbPathTaken(db, destination, file.id) || (await pathExists(destination))) {
-          releaseDestination(destination);
-          destination = await reserveDestination(db, misakaDir, relative, new Set(reserved));
-          updateMisakaMove(db, moveId, { destinationPath: destination });
-        }
-        await fs.promises.rename(tempPath, destination);
-        updateMisakaMove(db, moveId, { status: "copied", destinationPath: destination });
-
-        let destStat: fs.Stats;
+        const tempPath = path.join(
+          path.dirname(destination),
+          `.xmo-misaka-${file.id}-${Date.now()}.${Math.random().toString(36).slice(2, 8)}.part`,
+        );
+        let stat: fs.Stats;
         try {
-          const now = nowIso();
-          destStat = await fs.promises.stat(destination);
-          db.prepare(
-            "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, updated_at = ? WHERE id = ?",
-          ).run(destination, destStat.size, Math.round(destStat.mtimeMs), now, file.id);
-          db.prepare("UPDATE videos SET updated_at = ? WHERE id = ?").run(now, file.video_id);
-        } catch (error) {
-          await fs.promises.rm(destination, { force: true }).catch(() => {});
-          throw error;
-        }
-        updateMisakaMove(db, moveId, { status: "relocated", destinationPath: destination });
-
-        let warning: string | null = null;
-        try {
-          await fs.promises.unlink(source);
+          stat = await fs.promises.stat(source);
+          if (!stat.isFile()) throw new Error("source is not a file");
         } catch (error: any) {
-          warning = `source file could not be deleted: ${error?.message ?? error}`;
-          warnings.push(`${baseName}: ${warning}`);
-          log.warn(`Misaka move could not delete source ${source}: ${error?.message ?? error}`);
+          const message = `source unavailable (${error?.message ?? error})`;
+          finishMisakaMove(db, moveId, "failed", message);
+          errors.push(`${baseName}: ${message}`);
+          continue;
         }
-        finishMisakaMove(db, moveId, "done", warning);
-        moved++;
-        completedBytes += stat.size;
-        ctx.progress(totalBytes ? Math.min(1, completedBytes / totalBytes) : 1, label, [source]);
-      } catch (error: any) {
-        if (ctx.signal.aborted) {
+
+        try {
+          await fs.promises.mkdir(path.dirname(destination), { recursive: true });
+          const baseBytes = completedBytes;
+          await copyWithProgress(source, tempPath, ctx.signal, (copied) => {
+            if (!totalBytes) return;
+            const fraction = Math.min(
+              0.999,
+              (baseBytes + Math.min(copied, stat.size)) / totalBytes,
+            );
+            ctx.progress(fraction, label, [source]);
+          });
+          ctx.throwIfAborted();
+
+          const copiedStat = await fs.promises.stat(tempPath);
+          if (copiedStat.size !== stat.size) {
+            throw new Error(`size mismatch (${copiedStat.size} != ${stat.size})`);
+          }
+          if (file.quick_hash) {
+            const copiedHash = await quickHash(tempPath, copiedStat.size);
+            if (copiedHash !== file.quick_hash) throw new Error("quick hash mismatch");
+          }
+
+          if (dbPathTaken(db, destination, file.id) || (await pathExists(destination))) {
+            releaseDestination(destination);
+            heldDestinations.delete(destination);
+            destination = await reserveDestination(db, misakaDir, relative, new Set(reserved));
+            heldDestinations.add(destination);
+            updateMisakaMove(db, moveId, { destinationPath: destination });
+          }
+          await fs.promises.rename(tempPath, destination);
+          updateMisakaMove(db, moveId, { status: "copied", destinationPath: destination });
+
+          let destStat: fs.Stats;
+          try {
+            const now = nowIso();
+            destStat = await fs.promises.stat(destination);
+            db.prepare(
+              "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, updated_at = ? WHERE id = ?",
+            ).run(destination, destStat.size, Math.round(destStat.mtimeMs), now, file.id);
+            db.prepare("UPDATE videos SET updated_at = ? WHERE id = ?").run(now, file.video_id);
+          } catch (error) {
+            await fs.promises.rm(destination, { force: true }).catch(() => {});
+            throw error;
+          }
+          updateMisakaMove(db, moveId, { status: "relocated", destinationPath: destination });
+
+          let warning: string | null = null;
+          suppressWatchPath(source);
+          try {
+            await fs.promises.unlink(source);
+          } catch (error: any) {
+            warning = `source file could not be deleted: ${error?.message ?? error}`;
+            warnings.push(`${baseName}: ${warning}`);
+            log.warn(`Misaka move could not delete source ${source}: ${error?.message ?? error}`);
+          }
+          finishMisakaMove(db, moveId, "done", warning);
+          moved++;
+          completedBytes += stat.size;
+          ctx.progress(totalBytes ? Math.min(1, completedBytes / totalBytes) : 1, label, [source]);
+        } catch (error: any) {
+          if (ctx.signal.aborted) {
+            await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+            finishMisakaMove(db, moveId, "cancelled", "Cancelled");
+            throw error;
+          }
+          const message = String(error?.message ?? error);
+          errors.push(`${baseName}: ${message}`);
+          log.warn(`Misaka move failed for ${source}: ${message}`);
+          finishMisakaMove(db, moveId, "failed", message);
           await fs.promises.rm(tempPath, { force: true }).catch(() => {});
-          finishMisakaMove(db, moveId, "cancelled", "Cancelled");
-          throw error;
         }
-        const message = String(error?.message ?? error);
-        errors.push(`${baseName}: ${message}`);
-        log.warn(`Misaka move failed for ${source}: ${message}`);
-        finishMisakaMove(db, moveId, "failed", message);
-        await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      } finally {
+        if (destination) {
+          releaseDestination(destination);
+          heldDestinations.delete(destination);
+        }
       }
-    } finally {
-      if (destination) releaseDestination(destination);
     }
+  } finally {
+    for (const destination of heldDestinations) releaseDestination(destination);
   }
 
   const warningNote =
@@ -506,14 +516,14 @@ interface FileVerification {
   hashFailed: boolean;
 }
 
-function verifyFile(
+async function verifyFile(
   filePath: string,
   expectedSize: number,
   expectedHash: string | null,
-): FileVerification {
+): Promise<FileVerification> {
   let stat: fs.Stats;
   try {
-    stat = fs.statSync(filePath);
+    stat = await fs.promises.stat(filePath);
   } catch {
     return { ok: false, reason: "file is missing", hashChecked: false, hashFailed: false };
   }
@@ -532,7 +542,7 @@ function verifyFile(
     return { ok: true, hashChecked: false, hashFailed: false };
   }
   try {
-    const actual = quickHashSync(filePath, stat.size);
+    const actual = await quickHash(filePath, stat.size);
     if (actual !== expectedHash) {
       return { ok: false, reason: "quick hash mismatch", hashChecked: true, hashFailed: true };
     }
@@ -553,12 +563,12 @@ function isNonTerminal(status: string): boolean {
 
 /**
  * Crash/restart recovery and integrity checks for Misaka moves.
- * Runs synchronously at bootstrap (before serving) and on demand from the Misaka page.
+ * Runs at bootstrap (before serving) and on demand from the Misaka page.
  */
-export function recoverMisakaState(
+export async function recoverMisakaState(
   deps: { db: Db; config: AppConfig; log: Logger },
   opts: { reason: string },
-): { report: MisakaRecoveryReportDto; changed: boolean } {
+): Promise<{ report: MisakaRecoveryReportDto; changed: boolean }> {
   const { db, config, log } = deps;
   const root = getMisakaRoot(db);
   const misakaDirRaw = root?.path ?? config.misakaDir;
@@ -591,31 +601,34 @@ export function recoverMisakaState(
   };
 
   try {
-    fs.mkdirSync(misakaDir, { recursive: true });
-    fs.accessSync(misakaDir, fs.constants.W_OK);
+    await fs.promises.mkdir(misakaDir, { recursive: true });
+    await fs.promises.access(misakaDir, fs.constants.W_OK);
   } catch (error: any) {
     issue(`Misaka folder is not writable (${misakaDir}): ${error?.message ?? error}`);
   }
 
-  const walkMisakaDir = (dir: string, visit: (filePath: string, name: string) => void) => {
+  const walkMisakaDir = async (
+    dir: string,
+    visit: (filePath: string, name: string) => void | Promise<void>,
+  ): Promise<void> => {
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch (error: any) {
       issue(`Could not read Misaka folder ${dir}: ${error?.message ?? error}`);
       return;
     }
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walkMisakaDir(full, visit);
-      else if (entry.isFile()) visit(full, entry.name);
+      if (entry.isDirectory()) await walkMisakaDir(full, visit);
+      else if (entry.isFile()) await visit(full, entry.name);
     }
   };
 
-  walkMisakaDir(misakaDir, (filePath, name) => {
+  await walkMisakaDir(misakaDir, async (filePath, name) => {
     if (!TEMP_MISAKA_RE.test(name)) return;
     try {
-      fs.unlinkSync(filePath);
+      await fs.promises.unlink(filePath);
       report.tempFilesRemoved++;
       action(`Removed partial temp file ${path.relative(misakaDir, filePath)}`);
       changed = true;
@@ -624,15 +637,15 @@ export function recoverMisakaState(
     }
   });
 
-  const cleanupLeftoverSource = (
+  const cleanupLeftoverSource = async (
     source: string,
     destination: string,
     fileId: number,
     expectedSize: number,
     expectedHash: string | null,
     title: string,
-  ): string | null => {
-    if (samePath(source, destination) || !pathExistsSync(source)) return null;
+  ): Promise<string | null> => {
+    if (samePath(source, destination) || !(await pathExists(source))) return null;
     const referenced = db
       .prepare("SELECT id FROM files WHERE path = ? AND id != ? LIMIT 1")
       .get(source, fileId);
@@ -640,14 +653,14 @@ export function recoverMisakaState(
       issue(`Leftover source is referenced by another file record; left untouched: ${source}`);
       return null;
     }
-    const check = verifyFile(source, expectedSize, expectedHash);
+    const check = await verifyFile(source, expectedSize, expectedHash);
     addVerification(check);
     if (!check.ok) {
       issue(`Leftover source failed verification (${check.reason}); left untouched: ${source}`);
       return null;
     }
     try {
-      fs.unlinkSync(source);
+      await fs.promises.unlink(source);
       report.leftoverSourcesRemoved++;
       action(`Removed leftover source copy of “${title}” at ${source}`);
       changed = true;
@@ -700,20 +713,20 @@ export function recoverMisakaState(
     }
 
     if (destination && samePath(dbPath, destination)) {
-      const destinationCheck = verifyFile(destination, expectedSize, expectedHash);
+      const destinationCheck = await verifyFile(destination, expectedSize, expectedHash);
       addVerification(destinationCheck);
       if (!destinationCheck.ok) {
-        const sourceCheck = verifyFile(source, expectedSize, expectedHash);
+        const sourceCheck = await verifyFile(source, expectedSize, expectedHash);
         addVerification(sourceCheck);
         if (sourceCheck.ok) {
-          const sourceStat = fs.statSync(source);
+          const sourceStat = await fs.promises.stat(source);
           db.prepare(
             "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, updated_at = ? WHERE id = ?",
           ).run(source, sourceStat.size, Math.round(sourceStat.mtimeMs), nowIso(), move.fileId);
           changed = true;
-          if (pathExistsSync(destination) && !dbPathTaken(db, destination, move.fileId)) {
+          if ((await pathExists(destination)) && !dbPathTaken(db, destination, move.fileId)) {
             try {
-              fs.unlinkSync(destination);
+              await fs.promises.unlink(destination);
               report.strayCopiesRemoved++;
               action(`Removed failed destination copy ${destination}`);
             } catch (error: any) {
@@ -745,7 +758,14 @@ export function recoverMisakaState(
         }
         continue;
       }
-      cleanupLeftoverSource(source, destination, move.fileId, expectedSize, expectedHash, title);
+      await cleanupLeftoverSource(
+        source,
+        destination,
+        move.fileId,
+        expectedSize,
+        expectedHash,
+        title,
+      );
       finishMisakaMove(db, move.id, "done", null);
       changed = true;
       report.movesCompleted++;
@@ -753,16 +773,23 @@ export function recoverMisakaState(
       continue;
     }
 
-    if (destination && pathExistsSync(destination)) {
-      const destinationCheck = verifyFile(destination, expectedSize, expectedHash);
+    if (destination && (await pathExists(destination))) {
+      const destinationCheck = await verifyFile(destination, expectedSize, expectedHash);
       addVerification(destinationCheck);
       if (destinationCheck.ok) {
-        const destStat = fs.statSync(destination);
+        const destStat = await fs.promises.stat(destination);
         db.prepare(
           "UPDATE files SET path = ?, size_bytes = ?, mtime_ms = ?, updated_at = ? WHERE id = ?",
         ).run(destination, destStat.size, Math.round(destStat.mtimeMs), nowIso(), move.fileId);
         changed = true;
-        cleanupLeftoverSource(source, destination, move.fileId, expectedSize, expectedHash, title);
+        await cleanupLeftoverSource(
+          source,
+          destination,
+          move.fileId,
+          expectedSize,
+          expectedHash,
+          title,
+        );
         updateMisakaMove(db, move.id, {
           status: "done",
           destinationPath: destination,
@@ -774,7 +801,7 @@ export function recoverMisakaState(
       } else {
         if (!dbPathTaken(db, destination)) {
           try {
-            fs.unlinkSync(destination);
+            await fs.promises.unlink(destination);
             report.strayCopiesRemoved++;
             action(`Removed invalid stray copy ${destination}`);
             changed = true;
@@ -798,7 +825,7 @@ export function recoverMisakaState(
       continue;
     }
 
-    if (!pathExistsSync(dbPath)) {
+    if (!(await pathExists(dbPath))) {
       issue(`Interrupted move of “${title}”: library file is missing at ${dbPath}`);
     }
     finishMisakaMove(db, move.id, "failed", "Interrupted by server restart before copy completed");
@@ -859,7 +886,7 @@ export function recoverMisakaState(
   }[];
   for (const file of presentFiles) {
     if (!isPathInside(misakaDir, file.path)) continue;
-    const check = verifyFile(
+    const check = await verifyFile(
       file.path,
       Math.max(0, Number(file.size_bytes)),
       file.quick_hash ?? null,
@@ -872,7 +899,7 @@ export function recoverMisakaState(
     }
   }
 
-  walkMisakaDir(misakaDir, (filePath, name) => {
+  await walkMisakaDir(misakaDir, (filePath, name) => {
     if (TEMP_MISAKA_RE.test(name)) return;
     const resolved = path.resolve(filePath);
     if (!referenced.has(resolved)) {

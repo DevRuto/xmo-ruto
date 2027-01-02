@@ -22,7 +22,7 @@ describe("partial files and ignore patterns", () => {
     });
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-ignore-");
+    env = await createTestEnv("xmo-ignore-");
     // Completed clip that should be indexed.
     makeClip(path.join(env.mediaDir, "good.mkv"), { seconds: 1.4, frequency: 300 });
     // Valid clips with partial-looking names must never be indexed.

@@ -16,7 +16,8 @@ ENV NODE_ENV=production \
     XMO_DATA_DIR=/data \
     XMO_HOST=0.0.0.0 \
     XMO_PORT=8420 \
-    XMO_WEB_DIR=/app/apps/web/dist
+    XMO_WEB_DIR=/app/apps/web/dist \
+    UV_THREADPOOL_SIZE=32
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini \
     && rm -rf /var/lib/apt/lists/*

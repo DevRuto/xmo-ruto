@@ -1,6 +1,6 @@
 import type { JobDto } from "@xmo/shared";
 import { type Db, nowIso } from "../db/database";
-import { createJobRow, getJobRow, listJobRows, updateJobRow } from "../db/misc";
+import { createJobRow, getJobRow, listJobRows, pruneOldJobs, updateJobRow } from "../db/misc";
 import type { Logger } from "../log";
 import type { EventBus } from "./bus";
 
@@ -32,6 +32,7 @@ export class JobQueue {
   private concurrency: number;
   private typeConcurrency = new Map<string, number>();
   private idleWaiters: (() => void)[] = [];
+  private enqueued = 0;
 
   constructor(
     private db: Db,
@@ -59,8 +60,22 @@ export class JobQueue {
     const job = createJobRow(this.db, type, params);
     this.queue.push({ id: job.id, type, params });
     this.publish(job.id);
+    this.enqueued++;
+    if (this.enqueued % 100 === 0) {
+      try {
+        pruneOldJobs(this.db, 500);
+      } catch {
+        // history pruning is best-effort
+      }
+    }
     this.pump();
     return job;
+  }
+
+  hasQueued(type: string, predicate?: (params: any) => boolean): boolean {
+    return this.queue.some(
+      (item) => item.type === type && (predicate ? predicate(item.params) : true),
+    );
   }
 
   activeJobs(): JobDto[] {
@@ -150,72 +165,86 @@ export class JobQueue {
     item: { id: number; type: string; params: any },
     controller: AbortController,
   ): Promise<void> {
-    const handler = this.handlers.get(item.type);
-    updateJobRow(this.db, item.id, {
-      status: "running",
-      startedAt: nowIso(),
-      progress: 0,
-      message: "Starting…",
-      files: null,
-      error: null,
-    });
-    this.publish(item.id);
-
     let lastEmit = 0;
     let lastMessage = "Starting…";
     let lastFilesKey = "";
-    const ctx: JobContext = {
-      job: getJobRow(this.db, item.id)!,
-      signal: controller.signal,
-      throwIfAborted: () => {
-        if (controller.signal.aborted) throw new AbortError();
-      },
-      progress: (progress, message, files) => {
-        const now = Date.now();
-        const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
-        const msg = message ?? lastMessage;
-        const filesKey = files && files.length > 0 ? JSON.stringify(files) : "";
-        if (
-          now - lastEmit < 120 &&
-          clamped < 1 &&
-          msg === lastMessage &&
-          filesKey === lastFilesKey
-        ) {
-          return;
-        }
-        lastEmit = now;
-        lastMessage = msg;
-        lastFilesKey = filesKey;
-        updateJobRow(this.db, item.id, {
-          progress: clamped,
-          message: msg,
-          files: files && files.length > 0 ? files : null,
-        });
-        this.publish(item.id);
-      },
-    };
-
     try {
-      if (!handler) throw new Error(`Unknown job type: ${item.type}`);
-      await handler(ctx, item.params);
-      ctx.throwIfAborted();
+      const handler = this.handlers.get(item.type);
       updateJobRow(this.db, item.id, {
-        status: "done",
-        progress: 1,
+        status: "running",
+        startedAt: nowIso(),
+        progress: 0,
+        message: "Starting…",
         files: null,
-        message: lastMessage && lastMessage !== "Starting…" ? `Done — ${lastMessage}` : "Done",
-        finishedAt: nowIso(),
+        error: null,
       });
-    } catch (err: any) {
-      if (err instanceof AbortError || controller.signal.aborted) {
+      this.publish(item.id);
+      const initialJob = getJobRow(this.db, item.id);
+      if (!initialJob) throw new Error(`Job ${item.id} no longer exists`);
+      const ctx: JobContext = {
+        job: initialJob,
+        signal: controller.signal,
+        throwIfAborted: () => {
+          if (controller.signal.aborted) throw new AbortError();
+        },
+        progress: (progress, message, files) => {
+          const now = Date.now();
+          const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+          const msg = message ?? lastMessage;
+          const filesKey = files && files.length > 0 ? JSON.stringify(files) : "";
+          if (
+            now - lastEmit < 120 &&
+            clamped < 1 &&
+            msg === lastMessage &&
+            filesKey === lastFilesKey
+          ) {
+            return;
+          }
+          lastEmit = now;
+          lastMessage = msg;
+          lastFilesKey = filesKey;
+          updateJobRow(this.db, item.id, {
+            progress: clamped,
+            message: msg,
+            files: files && files.length > 0 ? files : null,
+          });
+          this.publish(item.id);
+        },
+      };
+
+      try {
+        if (!handler) throw new Error(`Unknown job type: ${item.type}`);
+        await handler(ctx, item.params);
+        ctx.throwIfAborted();
         updateJobRow(this.db, item.id, {
-          status: "cancelled",
+          status: "done",
+          progress: 1,
           files: null,
-          message: "Cancelled",
+          message: lastMessage && lastMessage !== "Starting…" ? `Done — ${lastMessage}` : "Done",
           finishedAt: nowIso(),
         });
-      } else {
-        this.logger.error(`job ${item.id} (${item.type}) failed:`, err?.message ?? err);
+      } catch (err: any) {
+        if (err instanceof AbortError || controller.signal.aborted) {
+          updateJobRow(this.db, item.id, {
+            status: "cancelled",
+            files: null,
+            message: "Cancelled",
+            finishedAt: nowIso(),
+          });
+        } else {
+          this.logger.error(`job ${item.id} (${item.type}) failed:`, err?.message ?? err);
+          updateJobRow(this.db, item.id, {
+            status: "error",
+            files: null,
+            error: String(err?.message ?? err).slice(0, 2000),
+            message: "Failed",
+            finishedAt: nowIso(),
+          });
+        }
+      }
+    } catch (err: any) {
+      this.logger.error(`job ${item.id} (${item.type}) could not start:`, err?.message ?? err);
+      try {
         updateJobRow(this.db, item.id, {
           status: "error",
           files: null,
@@ -223,10 +252,16 @@ export class JobQueue {
           message: "Failed",
           finishedAt: nowIso(),
         });
+      } catch {
+        // the row may be unreachable; the slot still has to be released
       }
     } finally {
       this.running.delete(item.id);
-      this.publish(item.id);
+      try {
+        this.publish(item.id);
+      } catch {
+        // publishing must never strand the queue
+      }
       this.pump();
     }
   }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { UserDto } from "@xmo/shared";
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppContext } from "./bootstrap";
-import { findApiKey, getSession, getUserAuthRecord, verifyCredentials } from "./db/auth";
+import { findApiKey, getSession, getUserAuthRecord, verifyCredentialsAsync } from "./db/auth";
 import { httpError } from "./routes/helpers";
 
 export const SESSION_COOKIE = "xmo_session";
@@ -46,7 +46,13 @@ function parseCookies(header: string | null): Record<string, string> {
     if (index < 0) continue;
     const name = part.slice(0, index).trim();
     const value = part.slice(index + 1).trim();
-    if (name) out[name] = decodeURIComponent(value);
+    if (name) {
+      try {
+        out[name] = decodeURIComponent(value);
+      } catch {
+        out[name] = value;
+      }
+    }
   }
   return out;
 }
@@ -56,7 +62,7 @@ export function readSessionToken(c: Context): string | null {
   return token && token.length > 0 ? token : null;
 }
 
-export function resolveAuth(ctx: AppContext, c: Context): AuthContext | null {
+export async function resolveAuth(ctx: AppContext, c: Context): Promise<AuthContext | null> {
   const authorization = c.req.header("authorization");
   if (authorization) {
     const bearer = /^Bearer\s+(.+)$/i.exec(authorization.trim());
@@ -86,7 +92,7 @@ export function resolveAuth(ctx: AppContext, c: Context): AuthContext | null {
         basicAuthCache.delete(cacheKey);
       }
       const record = getUserAuthRecord(ctx.db, username);
-      if (!record || !verifyCredentials(ctx.db, username, password)) return null;
+      if (!record || !(await verifyCredentialsAsync(ctx.db, username, password))) return null;
       if (basicAuthCache.size >= 128) basicAuthCache.clear();
       basicAuthCache.set(cacheKey, {
         user: record.user,
@@ -115,7 +121,7 @@ export function resolveAuth(ctx: AppContext, c: Context): AuthContext | null {
 export function createAuthMiddleware(ctx: AppContext): MiddlewareHandler {
   return async (c, next) => {
     if (!c.req.path.startsWith("/api/")) return next();
-    const auth = resolveAuth(ctx, c);
+    const auth = await resolveAuth(ctx, c);
     if (auth) c.set("auth" as never, auth as never);
     if (PUBLIC_PATHS.has(c.req.path)) return next();
     if (!auth) throw httpError(401, "Authentication required");

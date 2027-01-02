@@ -5,7 +5,7 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../bootstrap";
 import { nowIso } from "../db/database";
-import { getSettings, listRoots } from "../db/misc";
+import { getSettings, listRootPaths } from "../db/misc";
 import {
   addVideoProgress,
   bulkUpdateVideos,
@@ -121,7 +121,15 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
 
   app.post("/api/videos/bulk", async (c) => {
     const body = await jsonBody(c, bulkSchema);
-    const updated = bulkUpdateVideos(ctx.db, body.ids, body);
+    const ids = [...new Set(body.ids)];
+    const chunkSize = 100;
+    let updated = 0;
+    for (let index = 0; index < ids.length; index += chunkSize) {
+      updated += bulkUpdateVideos(ctx.db, ids.slice(index, index + chunkSize), body);
+      if (index + chunkSize < ids.length) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    }
     return c.json({ updated });
   });
 
@@ -156,8 +164,8 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     if (body.path.includes("\0")) throw badRequest("Invalid file path");
     if (!path.isAbsolute(body.path)) throw badRequest("File path must be absolute");
     const normalized = normalizeRootPath(body.path);
-    const roots = listRoots(ctx.db);
-    if (!roots.some((root) => isPathInside(root.path, normalized))) {
+    const roots = listRootPaths(ctx.db);
+    if (!roots.some((root) => isPathInside(root, normalized))) {
       throw badRequest("File path must be inside a configured library root");
     }
     const file = ctx.db

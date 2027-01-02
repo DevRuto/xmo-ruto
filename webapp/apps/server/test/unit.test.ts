@@ -191,7 +191,7 @@ describe("partial file names", () => {
 
 describe("JobQueue type concurrency", () => {
   it("runs configured types up to their limit and serializes unconfigured types", async () => {
-    const env = createTestEnv("xmo-queue-", { initialUser: false });
+    const env = await createTestEnv("xmo-queue-", { initialUser: false });
     try {
       const queue = new JobQueue(env.ctx.db, new EventBus(), silentLogger, {
         concurrency: 5,

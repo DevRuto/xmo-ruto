@@ -4,8 +4,10 @@ import { bootstrap } from "./bootstrap";
 import { loadConfig } from "./config";
 import { LibraryWatcher } from "./scanner/watcher";
 
+process.env.UV_THREADPOOL_SIZE ??= "32";
+
 const config = loadConfig();
-const ctx = bootstrap(config);
+const ctx = await bootstrap(config);
 const app = createApp(ctx);
 
 const watcher = new LibraryWatcher({ db: ctx.db, jobs: ctx.jobs, log: ctx.log });

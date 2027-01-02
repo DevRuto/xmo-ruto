@@ -16,7 +16,7 @@ describe("Hentai shows API", () => {
   let root: LibraryRootDto;
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-shows-");
+    env = await createTestEnv("xmo-shows-");
     makeClip(path.join(env.mediaDir, "Hentai", "Oni Chichi", "Oni Chichi - 02 [1080p][v2].mkv"));
     makeClip(path.join(env.mediaDir, "Hentai", "Oni Chichi", "Oni Chichi - 01 [1080p-HEVC].mkv"));
     makeClip(path.join(env.mediaDir, "Hentai", "Mama Katsu", "Mama Katsu - 1 [hstream.moe].mp4"), {

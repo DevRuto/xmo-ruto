@@ -45,7 +45,7 @@ describe("xmo-ruto server (integration)", () => {
   const del = (pathname: string) => env.json(pathname, { method: "DELETE" });
 
   beforeAll(async () => {
-    env = createTestEnv();
+    env = await createTestEnv();
     makeClip(path.join(env.mediaDir, "Replay 2026-12-04 23-39-56.mkv"), { seconds: 2.5 });
     makeClip(path.join(env.mediaDir, "sub", "holiday clip.mp4"), {
       seconds: 3.2,
@@ -678,7 +678,7 @@ describe("creator deletion job", () => {
     });
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-delete-creator-");
+    env = await createTestEnv("xmo-delete-creator-");
     await patch("/api/settings", { reviewNewFiles: false });
     await post("/api/library/roots", { path: env.mediaDir, name: "Library" });
     for (const [index, name] of ["Alpha.mp4", "Beta.mp4", "Gamma.mp4"].entries()) {
@@ -782,8 +782,8 @@ describe("filename mapping and review queue", () => {
       body: JSON.stringify(body),
     });
 
-  beforeAll(() => {
-    env = createTestEnv();
+  beforeAll(async () => {
+    env = await createTestEnv();
   });
 
   afterAll(async () => {
@@ -958,8 +958,8 @@ describe("filename mapping auto-import", () => {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
-  beforeAll(() => {
-    env = createTestEnv();
+  beforeAll(async () => {
+    env = await createTestEnv();
   });
 
   afterAll(async () => {
@@ -1068,7 +1068,7 @@ describe("misaka storage", () => {
     });
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-misaka-", { misaka: true });
+    env = await createTestEnv("xmo-misaka-", { misaka: true });
     await env.json("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1252,7 +1252,7 @@ describe("misaka storage", () => {
   });
 
   it("is unavailable when XMO_MISAKA_DIR is unset", async () => {
-    const plain = createTestEnv();
+    const plain = await createTestEnv();
     try {
       const status = await plain.json<{ configured: boolean; path: string | null }>(
         "/api/misaka/status",
@@ -1293,7 +1293,7 @@ describe("misaka progress and recovery checks", () => {
   };
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-misaka-recovery-", { misaka: true });
+    env = await createTestEnv("xmo-misaka-recovery-", { misaka: true });
     await env.json("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1473,7 +1473,7 @@ describe("manual file path edits", () => {
     });
 
   beforeAll(async () => {
-    env = createTestEnv("xmo-filepath-");
+    env = await createTestEnv("xmo-filepath-");
     await env.json("/api/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

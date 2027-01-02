@@ -105,6 +105,8 @@ interface HlsGeneration {
 }
 
 const inflight = new Map<string, HlsGeneration>();
+const MAX_CONCURRENT_GENERATIONS = 3;
+const GENERATION_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 
 function activeKey(dataDir: string, key: string): string {
   return `${dataDir}\u0000${key}`;
@@ -204,7 +206,7 @@ function startGeneration(
   const succeed = () => {
     if (settled) return;
     settled = true;
-    clearTimers();
+    if (poll) clearInterval(poll);
     resolveReady();
   };
   const fail = (err: Error) => {
@@ -212,6 +214,7 @@ function startGeneration(
     settled = true;
     clearTimers();
     rejectReady(err);
+    resolveDone();
     void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
   };
 
@@ -224,6 +227,7 @@ function startGeneration(
     resolveDone();
   });
   child.on("close", (code) => {
+    clearTimers();
     if (!settled && code === 0 && fs.existsSync(indexPath)) {
       succeed();
     } else if (!settled) {
@@ -240,13 +244,15 @@ function startGeneration(
     resolveDone();
   });
 
-  timer = setTimeout(
-    () => {
-      child.kill();
-      fail(new Error("HLS generation timed out"));
-    },
-    6 * 60 * 60 * 1000,
-  );
+  timer = setTimeout(() => {
+    if (settled) {
+      child.kill("SIGKILL");
+      resolveDone();
+      return;
+    }
+    child.kill("SIGKILL");
+    fail(new Error("HLS generation timed out"));
+  }, GENERATION_TIMEOUT_MS);
   poll = setInterval(() => {
     if (settled) return;
     fs.readFile(indexPath, "utf8", (err, text) => {
@@ -268,12 +274,33 @@ export interface EnsureHlsResult {
   key: string;
 }
 
+function raceSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(Object.assign(new Error("Request aborted"), { status: 499 }));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(Object.assign(new Error("Request aborted"), { status: 499 }));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function ensureHlsPlaylist(
   db: Db,
   config: AppConfig,
   env: MediaEnv,
   videoId: number,
-  _signal?: AbortSignal,
+  signal?: AbortSignal,
   log?: (message: string) => void,
 ): Promise<EnsureHlsResult> {
   const pf = getPrimaryFile(db, videoId);
@@ -289,6 +316,11 @@ export async function ensureHlsPlaylist(
   const slot = activeKey(config.dataDir, key);
   let generation = inflight.get(slot);
   if (!generation) {
+    if (inflight.size >= MAX_CONCURRENT_GENERATIONS) {
+      throw Object.assign(new Error("Too many videos are being prepared for HLS; try again"), {
+        status: 503,
+      });
+    }
     let resolveReady!: () => void;
     let rejectReady!: (err: Error) => void;
     let resolveDone!: () => void;
@@ -318,7 +350,7 @@ export async function ensureHlsPlaylist(
     });
     generation = entry;
   }
-  await generation.ready;
+  await raceSignal(generation.ready, signal);
   try {
     await evictHlsCache(config.dataDir, getSettings(db).cacheBudgetMb, key);
   } catch {

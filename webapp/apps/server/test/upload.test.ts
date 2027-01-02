@@ -27,8 +27,8 @@ describe("video uploads", () => {
       body: JSON.stringify(patch),
     });
 
-  beforeAll(() => {
-    env = createTestEnv("xmo-upload-");
+  beforeAll(async () => {
+    env = await createTestEnv("xmo-upload-");
     firstClip = path.join(env.root, "first.mp4");
     secondClip = path.join(env.root, "second.mp4");
     thirdClip = path.join(env.root, "third.mp4");

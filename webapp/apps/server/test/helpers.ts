@@ -59,10 +59,10 @@ export function makeClip(
   );
 }
 
-export function createTestEnv(
+export async function createTestEnv(
   prefix = "xmo-test-",
   opts: { initialUser?: boolean; misaka?: boolean } = {},
-): TestEnv {
+): Promise<TestEnv> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const dataDir = path.join(root, "data");
   const mediaDir = path.join(root, "media");
@@ -82,7 +82,7 @@ export function createTestEnv(
     },
     root,
   );
-  const ctx = bootstrap(config, silentLogger);
+  const ctx = await bootstrap(config, silentLogger);
   if (opts.initialUser === false) {
     ctx.db.prepare("DELETE FROM sessions").run();
     ctx.db.prepare("DELETE FROM users").run();

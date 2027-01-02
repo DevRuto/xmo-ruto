@@ -1,8 +1,34 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import type { ApiKeyCreatedDto, ApiKeyDto, UserDto } from "@xmo/shared";
 import { type Db, nowIso } from "./database";
 
 const SESSION_TTL_DAYS = 30;
+const SCRYPT_KEYLEN = 64;
+const MAX_CONCURRENT_SCRYPT = 4;
+const scryptAsync = promisify(scrypt) as (
+  password: string | Buffer,
+  salt: Buffer | string,
+  keylen: number,
+) => Promise<Buffer>;
+
+let activeScrypt = 0;
+const scryptWaiters: (() => void)[] = [];
+
+async function withScryptSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeScrypt >= MAX_CONCURRENT_SCRYPT) {
+    await new Promise<void>((resolve) => scryptWaiters.push(resolve));
+  } else {
+    activeScrypt++;
+  }
+  try {
+    return await fn();
+  } finally {
+    const next = scryptWaiters.shift();
+    if (next) next();
+    else activeScrypt--;
+  }
+}
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -10,7 +36,13 @@ function sha256Hex(value: string): string {
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64);
+  const hash = scryptSync(password, salt, SCRYPT_KEYLEN);
+  return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await withScryptSlot(() => scryptAsync(password, salt, SCRYPT_KEYLEN));
   return `scrypt$${salt.toString("hex")}$${hash.toString("hex")}`;
 }
 
@@ -21,6 +53,20 @@ export function verifyPassword(password: string, stored: string): boolean {
     const salt = Buffer.from(parts[1]!, "hex");
     const expected = Buffer.from(parts[2]!, "hex");
     const actual = scryptSync(password, salt, expected.length);
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
+async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  try {
+    const salt = Buffer.from(parts[1]!, "hex");
+    const expected = Buffer.from(parts[2]!, "hex");
+    if (expected.length <= 0) return false;
+    const actual = await withScryptSlot(() => scryptAsync(password, salt, expected.length));
     return expected.length === actual.length && timingSafeEqual(expected, actual);
   } catch {
     return false;
@@ -56,10 +102,38 @@ export function createUser(db: Db, username: string, password: string): UserDto 
   );
 }
 
+export async function createUserAsync(
+  db: Db,
+  username: string,
+  password: string,
+): Promise<UserDto> {
+  const passwordHash = await hashPasswordAsync(password);
+  const now = nowIso();
+  const result = db
+    .prepare(
+      "INSERT INTO users(username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(username, passwordHash, now, now);
+  return rowToUser(
+    db.prepare("SELECT * FROM users WHERE id = ?").get(Number(result.lastInsertRowid)),
+  );
+}
+
 export function verifyCredentials(db: Db, username: string, password: string): UserDto | null {
   const row = db.prepare("SELECT * FROM users WHERE username = ?").get(username) as any;
   if (!row) return null;
   if (!verifyPassword(password, String(row.password_hash))) return null;
+  return rowToUser(row);
+}
+
+export async function verifyCredentialsAsync(
+  db: Db,
+  username: string,
+  password: string,
+): Promise<UserDto | null> {
+  const row = db.prepare("SELECT * FROM users WHERE username = ?").get(username) as any;
+  if (!row) return null;
+  if (!(await verifyPasswordAsync(password, String(row.password_hash)))) return null;
   return rowToUser(row);
 }
 
@@ -75,6 +149,19 @@ export function getUserAuthRecord(
 export function updateUserPassword(db: Db, userId: number, password: string): void {
   db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
     hashPassword(password),
+    nowIso(),
+    userId,
+  );
+}
+
+export async function updateUserPasswordAsync(
+  db: Db,
+  userId: number,
+  password: string,
+): Promise<void> {
+  const passwordHash = await hashPasswordAsync(password);
+  db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
+    passwordHash,
     nowIso(),
     userId,
   );
@@ -168,16 +255,25 @@ export function deleteApiKey(db: Db, userId: number, id: number): boolean {
   return Number(result.changes) > 0;
 }
 
+const API_KEY_LAST_USED_REFRESH_MS = 60_000;
+
 export function findApiKey(db: Db, token: string): { user: UserDto; keyId: number } | null {
   const row = db
     .prepare(
-      `SELECT k.id AS key_id, u.*
+      `SELECT k.id AS key_id, k.last_used_at AS key_last_used_at, u.*
        FROM api_keys k JOIN users u ON u.id = k.user_id
        WHERE k.key_hash = ?`,
     )
     .get(sha256Hex(token)) as any;
   if (!row) return null;
   const keyId = Number(row.key_id);
-  db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(nowIso(), keyId);
+  const lastUsed = row.key_last_used_at ? Date.parse(String(row.key_last_used_at)) : Number.NaN;
+  if (!Number.isFinite(lastUsed) || Date.now() - lastUsed >= API_KEY_LAST_USED_REFRESH_MS) {
+    try {
+      db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(nowIso(), keyId);
+    } catch {
+      // usage timestamps are best-effort and must not fail requests
+    }
+  }
   return { user: rowToUser(row), keyId };
 }

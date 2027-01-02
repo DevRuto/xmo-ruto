@@ -24,7 +24,7 @@ export interface AppContext {
   close(): void;
 }
 
-export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
+export async function bootstrap(config: AppConfig, logger?: Logger): Promise<AppContext> {
   const log = logger ?? createLogger("server");
   for (const dir of [
     config.dataDir,
@@ -57,7 +57,7 @@ export function bootstrap(config: AppConfig, logger?: Logger): AppContext {
   });
   registerJobHandlers({ db, config, env, log, jobs, bus });
   markInterruptedJobs(db);
-  recoverMisakaState({ db, config, log }, { reason: "startup" });
+  await recoverMisakaState({ db, config, log }, { reason: "startup" });
   const ingestIds = listVideoIdsNeedingIngest(db);
   if (ingestIds.length > 0) jobs.enqueue("ingest", { videoIds: ingestIds });
 

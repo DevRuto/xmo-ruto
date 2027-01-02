@@ -14,8 +14,8 @@ describe("default credentials", () => {
 describe("authentication, API keys and Android releases", () => {
   let env: TestEnv;
 
-  beforeAll(() => {
-    env = createTestEnv("xmo-auth-");
+  beforeAll(async () => {
+    env = await createTestEnv("xmo-auth-");
   });
 
   afterAll(async () => {
@@ -222,7 +222,7 @@ describe("authentication, API keys and Android releases", () => {
 
 describe("first-run setup", () => {
   it("requires creating the first account before the API opens", async () => {
-    const env = createTestEnv("xmo-setup-", { initialUser: false });
+    const env = await createTestEnv("xmo-setup-", { initialUser: false });
     try {
       const status = await env.rawReq("/api/auth/status");
       const body = (await status.json()) as AuthStatusDto;
