@@ -158,8 +158,7 @@ export const api = {
   played: (id: number) => request<VideoDetail>(`/api/videos/${id}/played`, { method: "POST" }),
   reparse: (id: number) => request<VideoDetail>(`/api/videos/${id}/reparse`, { method: "POST" }),
   similar: (id: number) => request<{ items: VideoSummary[] }>(`/api/videos/${id}/similar`),
-  playback: (id: number, forceHls = false) =>
-    request<PlaybackInfo>(`/api/videos/${id}/playback${forceHls ? "?forceHls=1" : ""}`),
+  playback: (id: number) => request<PlaybackInfo>(`/api/videos/${id}/playback`),
   misakaStatus: () => request<MisakaStatusDto>("/api/misaka/status"),
   misakaOverview: () => request<MisakaOverviewDto>("/api/misaka/overview"),
   runMisakaCheck: () => request<MisakaRecoveryReportDto>("/api/misaka/check", { method: "POST" }),
