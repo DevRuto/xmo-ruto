@@ -345,7 +345,9 @@ class XmoApiTest {
         assertEquals(9L, playback.fileId)
         assertEquals("Late night", collection.name)
 
-        assertEquals("/api/videos/4/playback", takeRequest().path)
+        val playbackRequest = takeRequest()
+        assertEquals("/api/videos/4/playback", playbackRequest.path)
+        assertEquals("1", playbackRequest.queryParam("native"))
         assertEquals("/api/collections/3", takeRequest().path)
     }
 

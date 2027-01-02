@@ -177,6 +177,14 @@ describe("xmo-ruto server (integration)", () => {
     expect(info.transcoded).toBe(false);
     expect(info.url).toBe(`/api/media/videos/${replay.id}/hls/index.m3u8`);
 
+    const native = await env.json<PlaybackInfo>(`/api/videos/${replay.id}/playback?native=1`);
+    expect(native.strategy).toBe("direct");
+    expect(native.transcoded).toBe(false);
+    expect(native.url).toBe(`/api/media/files/${native.fileId}/stream`);
+    const nativeStream = await env.req(native.url);
+    expect(nativeStream.status).toBe(200);
+    expect((await nativeStream.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
     const playlistRes = await env.req(info.url);
     expect(playlistRes.status).toBe(200);
     expect(playlistRes.headers.get("content-type")).toContain("mpegurl");

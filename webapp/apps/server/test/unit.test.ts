@@ -149,6 +149,28 @@ describe("playback strategy", () => {
       transcode: true,
     });
   });
+
+  it("allows native clients to play matroska and wider codecs directly", () => {
+    expect(
+      chooseStrategy({ container: "matroska", video_codec: "h264", audio_codec: "aac" }, null, {
+        native: true,
+      }),
+    ).toEqual({ strategy: "direct", transcode: false });
+    expect(
+      chooseStrategy({ container: "matroska", video_codec: "hevc", audio_codec: "ac3" }, null, {
+        native: true,
+      }),
+    ).toEqual({ strategy: "direct", transcode: false });
+    expect(chooseStrategy({}, "/media/clip.mkv", { native: true })).toEqual({
+      strategy: "direct",
+      transcode: false,
+    });
+    expect(
+      chooseStrategy({ container: "matroska", video_codec: "vc1", audio_codec: "aac" }, null, {
+        native: true,
+      }),
+    ).toEqual({ strategy: "hls", transcode: true });
+  });
 });
 
 describe("partial file names", () => {

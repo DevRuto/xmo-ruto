@@ -106,7 +106,8 @@ class XmoApi(
         get("/api/videos", filter.queryParams())
 
     suspend fun video(id: Long): VideoDetail = get("/api/videos/$id")
-    suspend fun playback(id: Long): PlaybackInfo = get("/api/videos/$id/playback")
+    suspend fun playback(id: Long): PlaybackInfo =
+        get("/api/videos/$id/playback", listOf("native" to "1"))
     suspend fun similar(id: Long): List<VideoSummary> = get<SimilarResult>("/api/videos/$id/similar").items
 
     suspend fun updateVideo(id: Long, patch: VideoPatch): VideoDetail =

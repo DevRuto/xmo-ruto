@@ -266,7 +266,9 @@ export function registerVideoRoutes(app: Hono, ctx: AppContext): void {
     if (!summary) throw notFound("Video not found");
     const raw = (c.req.query("forceHls") ?? "").toLowerCase();
     const forceHls = raw === "1" || raw === "true";
-    const info = buildPlaybackInfo(ctx.db, id, { forceHls });
+    const nativeRaw = (c.req.query("native") ?? "").toLowerCase();
+    const native = nativeRaw === "1" || nativeRaw === "true";
+    const info = buildPlaybackInfo(ctx.db, id, { forceHls, native });
     if (!info) throw httpError(404, "No playable file is present for this video");
     return c.json(info);
   });

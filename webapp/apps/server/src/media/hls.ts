@@ -30,6 +30,10 @@ const DIRECT_CONTAINERS = new Set(["mp4", "m4v", "mov", "webm"]);
 const DIRECT_VIDEO = new Set(["h264", "vp8", "vp9", "av1"]);
 const DIRECT_AUDIO = new Set(["aac", "mp3", "opus", "vorbis"]);
 const DIRECT_EXTENSIONS = new Set([".mp4", ".m4v", ".mov", ".webm"]);
+const NATIVE_CONTAINERS = new Set([...DIRECT_CONTAINERS, "matroska", "mkv"]);
+const NATIVE_VIDEO = new Set([...DIRECT_VIDEO, "hevc", "mpeg4"]);
+const NATIVE_AUDIO = new Set([...DIRECT_AUDIO, "flac", "ac3", "eac3"]);
+const NATIVE_EXTENSIONS = new Set([...DIRECT_EXTENSIONS, ".mkv"]);
 
 function canRemuxToHls(video: {
   video_codec?: string | null;
@@ -47,6 +51,32 @@ export function hlsTranscode(video: {
   return !canRemuxToHls(video);
 }
 
+function isDirectMedia(
+  video: {
+    container?: string | null;
+    video_codec?: string | null;
+    audio_codec?: string | null;
+  },
+  filePath: string | null | undefined,
+  containers: Set<string>,
+  videoCodecs: Set<string>,
+  audioCodecs: Set<string>,
+  extensions: Set<string>,
+): boolean {
+  const container = (video.container ?? "").toLowerCase();
+  const vcodec = (video.video_codec ?? "").toLowerCase();
+  const acodec = video.audio_codec ? String(video.audio_codec).toLowerCase() : null;
+  if (!container && !vcodec) {
+    const ext = filePath ? path.extname(filePath).toLowerCase() : "";
+    return extensions.has(ext);
+  }
+  return (
+    containers.has(container) &&
+    videoCodecs.has(vcodec) &&
+    (acodec === null || audioCodecs.has(acodec))
+  );
+}
+
 export function chooseStrategy(
   video: {
     container?: string | null;
@@ -54,19 +84,25 @@ export function chooseStrategy(
     audio_codec?: string | null;
   },
   filePath?: string | null,
+  opts: { native?: boolean } = {},
 ): { strategy: PlaybackStrategy; transcode: boolean } {
-  const container = (video.container ?? "").toLowerCase();
-  const vcodec = (video.video_codec ?? "").toLowerCase();
-  const acodec = video.audio_codec ? String(video.audio_codec).toLowerCase() : null;
-  if (!container && !vcodec) {
-    const ext = filePath ? path.extname(filePath).toLowerCase() : "";
-    if (DIRECT_EXTENSIONS.has(ext)) return { strategy: "direct", transcode: false };
-    return { strategy: "hls", transcode: true };
-  }
-  const direct =
-    DIRECT_CONTAINERS.has(container) &&
-    DIRECT_VIDEO.has(vcodec) &&
-    (acodec === null || DIRECT_AUDIO.has(acodec));
+  const direct = opts.native
+    ? isDirectMedia(
+        video,
+        filePath,
+        NATIVE_CONTAINERS,
+        NATIVE_VIDEO,
+        NATIVE_AUDIO,
+        NATIVE_EXTENSIONS,
+      )
+    : isDirectMedia(
+        video,
+        filePath,
+        DIRECT_CONTAINERS,
+        DIRECT_VIDEO,
+        DIRECT_AUDIO,
+        DIRECT_EXTENSIONS,
+      );
   if (direct) return { strategy: "direct", transcode: false };
   return { strategy: "hls", transcode: !canRemuxToHls(video) };
 }
@@ -83,11 +119,11 @@ export function hlsDirForKey(dataDir: string, key: string): string {
 export function buildPlaybackInfo(
   db: Db,
   videoId: number,
-  opts: { forceHls?: boolean } = {},
+  opts: { forceHls?: boolean; native?: boolean } = {},
 ): PlaybackInfo | null {
   const pf = getPrimaryFile(db, videoId);
   if (!pf?.file) return null;
-  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path);
+  let { strategy, transcode } = chooseStrategy(pf.video, pf.file.path, { native: opts.native });
   if (opts.forceHls) {
     strategy = "hls";
     transcode = hlsTranscode(pf.video);
