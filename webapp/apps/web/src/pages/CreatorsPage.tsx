@@ -31,18 +31,20 @@ import { useCreators } from "../lib/queries";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
-type CreatorSort = "name" | "added" | "count" | "rating";
+type CreatorSort = "name" | "added" | "count" | "rating" | "size";
 const CREATOR_SORT_LABELS: Record<CreatorSort, string> = {
   name: "Alphabet",
   added: "Date added",
   count: "Video count",
   rating: "Rating",
+  size: "Total size",
 };
 const DEFAULT_ORDER: Record<CreatorSort, "asc" | "desc"> = {
   name: "asc",
   added: "desc",
   count: "desc",
   rating: "desc",
+  size: "desc",
 };
 
 type RatingFilter = "any" | "unrated" | "1" | "2" | "3" | "4" | "5";
@@ -72,6 +74,14 @@ function compareCreators(a: CreatorDto, b: CreatorDto, sort: CreatorSort): numbe
   if (sort === "rating") {
     return (
       a.rating - b.rating ||
+      (a.videoCount ?? 0) - (b.videoCount ?? 0) ||
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
+      a.id - b.id
+    );
+  }
+  if (sort === "size") {
+    return (
+      (a.totalSizeBytes ?? 0) - (b.totalSizeBytes ?? 0) ||
       (a.videoCount ?? 0) - (b.videoCount ?? 0) ||
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||
       a.id - b.id
@@ -489,6 +499,12 @@ export function CreatorsPage() {
                     <span className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-zinc-300">
                       {count} video{count === 1 ? "" : "s"}
                     </span>
+                    <span
+                      className="absolute bottom-2 left-2 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-zinc-300"
+                      title="Total file size"
+                    >
+                      {formatBytes(creator.totalSizeBytes)}
+                    </span>
                   </Link>
                   <div className="flex flex-1 flex-col gap-1 p-3">
                     <div className="flex items-start gap-1">
@@ -529,12 +545,6 @@ export function CreatorsPage() {
                         value={creator.rating}
                         onChange={(rating) => void rateCreator(creator, rating)}
                       />
-                    </div>
-                    <div
-                      className="font-mono text-[10.5px] tabular-nums text-zinc-500"
-                      title="Total file size"
-                    >
-                      {formatBytes(creator.totalSizeBytes)}
                     </div>
                     <p
                       className="line-clamp-3 text-xs leading-5 text-zinc-500"

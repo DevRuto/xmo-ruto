@@ -90,6 +90,7 @@ private enum class CreatorSort(val label: String) {
     ADDED("Date added"),
     COUNT("Video count"),
     RATING("Rating"),
+    SIZE("Total size"),
 }
 
 private enum class CreatorRatingFilter(val label: String) {
@@ -135,6 +136,7 @@ private fun compareCreators(a: CreatorDto, b: CreatorDto, sort: CreatorSort): In
         CreatorSort.ADDED -> a.createdAt.compareTo(b.createdAt)
         CreatorSort.COUNT -> (a.videoCount ?: 0).compareTo(b.videoCount ?: 0)
         CreatorSort.RATING -> a.rating.compareTo(b.rating)
+        CreatorSort.SIZE -> (a.totalSizeBytes ?: 0L).compareTo(b.totalSizeBytes ?: 0L)
     }
     if (result != 0) return result
     val byName = a.name.compareTo(b.name, ignoreCase = true)
@@ -412,6 +414,17 @@ private fun CreatorCard(
                     MonoLabel(text = "MISAKA", color = Mint)
                 }
             }
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = Color.Black.copy(alpha = 0.72f),
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+            ) {
+                MonoLabel(
+                    text = formatBytes(creator.totalSizeBytes),
+                    color = TextPrimary,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
         Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {
             Text(
@@ -436,8 +449,6 @@ private fun CreatorCard(
                     }
                 }
             }
-            Spacer(Modifier.height(2.dp))
-            MonoLabel(text = formatBytes(creator.totalSizeBytes))
             Spacer(Modifier.height(2.dp))
             Text(
                 text = creator.description.ifBlank { "No details yet." },
