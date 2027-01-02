@@ -35,6 +35,7 @@ export interface CreatorDto {
   videoCount?: number;
   misakaVideoCount?: number;
   javVideoCount?: number;
+  totalSizeBytes?: number;
 }
 
 export interface MarkerDto {

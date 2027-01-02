@@ -38,6 +38,7 @@ export function toCreatorDto(row: any): CreatorDto {
     misakaVideoCount:
       row.misaka_video_count !== undefined ? Number(row.misaka_video_count) : undefined,
     javVideoCount: row.jav_video_count !== undefined ? Number(row.jav_video_count) : undefined,
+    totalSizeBytes: row.total_size_bytes !== undefined ? Number(row.total_size_bytes) : undefined,
   };
 }
 

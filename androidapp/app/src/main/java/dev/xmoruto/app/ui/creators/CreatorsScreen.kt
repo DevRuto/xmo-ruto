@@ -82,6 +82,7 @@ import dev.xmoruto.app.ui.theme.Surface2
 import dev.xmoruto.app.ui.theme.TextFaint
 import dev.xmoruto.app.ui.theme.TextMuted
 import dev.xmoruto.app.ui.theme.TextPrimary
+import dev.xmoruto.app.util.formatBytes
 import dev.xmoruto.app.util.formatCount
 
 private enum class CreatorSort(val label: String) {
@@ -435,6 +436,8 @@ private fun CreatorCard(
                     }
                 }
             }
+            Spacer(Modifier.height(2.dp))
+            MonoLabel(text = formatBytes(creator.totalSizeBytes))
             Spacer(Modifier.height(2.dp))
             Text(
                 text = creator.description.ifBlank { "No details yet." },

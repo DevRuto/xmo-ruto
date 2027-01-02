@@ -39,6 +39,7 @@ data class CreatorDto(
     val videoCount: Int? = null,
     val misakaVideoCount: Int? = null,
     val javVideoCount: Int? = null,
+    val totalSizeBytes: Long? = null,
 )
 
 @Serializable

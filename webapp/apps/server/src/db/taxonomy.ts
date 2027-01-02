@@ -98,12 +98,12 @@ export function deleteTag(db: Db, id: number): boolean {
 function creatorPathCounts(
   db: Db,
   creatorId?: number,
-): Map<number, { misaka: number; jav: number }> {
+): Map<number, { misaka: number; jav: number; totalSizeBytes: number }> {
   const misakaRoot = db
     .prepare("SELECT path FROM library_roots WHERE kind = 'misaka' ORDER BY id LIMIT 1")
     .get() as { path: string } | undefined;
-  const counts = new Map<number, { misaka: number; jav: number }>();
-  const sql = `SELECT vc.creator_id AS creator_id, f.path AS path
+  const counts = new Map<number, { misaka: number; jav: number; totalSizeBytes: number }>();
+  const sql = `SELECT vc.creator_id AS creator_id, f.path AS path, f.size_bytes AS size_bytes
     FROM video_creators vc
     JOIN videos v ON v.id = vc.video_id
     JOIN files f ON f.id = (
@@ -115,12 +115,13 @@ function creatorPathCounts(
     creatorId !== undefined
       ? db.prepare(`${sql} WHERE vc.creator_id = ?`).all(creatorId)
       : db.prepare(sql).all()
-  ) as { creator_id: number; path: string }[];
+  ) as { creator_id: number; path: string; size_bytes: number }[];
   for (const row of rows) {
     const id = Number(row.creator_id);
-    const entry = counts.get(id) ?? { misaka: 0, jav: 0 };
+    const entry = counts.get(id) ?? { misaka: 0, jav: 0, totalSizeBytes: 0 };
     if (row.path && misakaRoot?.path && isPathInside(misakaRoot.path, row.path)) entry.misaka++;
     if (row.path && isJavPath(row.path)) entry.jav++;
+    entry.totalSizeBytes += Math.max(0, Number(row.size_bytes ?? 0));
     counts.set(id, entry);
   }
   return counts;
@@ -181,6 +182,7 @@ export function listCreators(db: Db, q?: string): CreatorDto[] {
       ...row,
       misaka_video_count: entry?.misaka ?? 0,
       jav_video_count: entry?.jav ?? 0,
+      total_size_bytes: entry?.totalSizeBytes ?? 0,
     });
   });
 }
@@ -199,6 +201,7 @@ export function getCreator(db: Db, id: number): CreatorDto | null {
     ...row,
     misaka_video_count: entry?.misaka ?? 0,
     jav_video_count: entry?.jav ?? 0,
+    total_size_bytes: entry?.totalSizeBytes ?? 0,
   });
 }
 

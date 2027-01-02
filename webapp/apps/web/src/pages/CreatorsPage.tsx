@@ -25,7 +25,7 @@ import {
   Textarea,
 } from "../components/ui";
 import { api } from "../lib/api";
-import { creatorImageUrl, errorMessage } from "../lib/format";
+import { creatorImageUrl, errorMessage, formatBytes } from "../lib/format";
 import { useCreators } from "../lib/queries";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -529,6 +529,12 @@ export function CreatorsPage() {
                         value={creator.rating}
                         onChange={(rating) => void rateCreator(creator, rating)}
                       />
+                    </div>
+                    <div
+                      className="font-mono text-[10.5px] tabular-nums text-zinc-500"
+                      title="Total file size"
+                    >
+                      {formatBytes(creator.totalSizeBytes)}
                     </div>
                     <p
                       className="line-clamp-3 text-xs leading-5 text-zinc-500"
